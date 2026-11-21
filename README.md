@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Remote Job Platform
 
 A Microservices-based job recruitment platform
@@ -27,3 +28,6 @@ built with Java and Spring Boot.
 - Ubuntu 24.04
 - WSL2
 - Maven Wrapper
+=======
+# remote-job-platform
+>>>>>>> origin/main
