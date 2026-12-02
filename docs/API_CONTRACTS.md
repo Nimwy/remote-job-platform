@@ -1,0 +1,127 @@
+# API Contracts
+
+## 1. Phạm vi
+
+Đã triển khai:
+
+- `GET /api/jobs` — danh sách job public, filter + phân trang.
+
+Chưa triển khai:
+
+- `GET /api/jobs/{id}` (detail + view counting)
+- Auth Service
+- HR/Admin APIs
+- `hr_profiles` sync/outbox
+
+## 2. Quy ước chung
+
+- Base path: `/api`
+- JSON UTF-8.
+- Field name dùng `snake_case` (cấu hình `spring.jackson.property-naming-strategy=SNAKE_CASE`).
+- Thời gian dạng ISO-8601 (ví dụ `2026-12-02T10:00:00Z`).
+- Envelope lỗi:
+
+```json
+{
+  "error": {
+    "code": "validation_error",
+    "message": "Dữ liệu không hợp lệ",
+    "details": [
+      { "field": "page", "reason": "must be greater than or equal to 1" }
+    ]
+  }
+}
+```
+
+- Envelope phân trang:
+
+```json
+{
+  "items": [],
+  "page": 1,
+  "page_size": 20,
+  "total": 0,
+  "total_pages": 0
+}
+```
+
+## 3. GET /api/jobs
+
+Danh sách job public.
+
+### Query params
+
+| Param | Kiểu | Mặc định | Ghi chú |
+|---|---|---|---|
+| `q` | string | null | Tìm trong `title`/`description`, case-insensitive |
+| `category` | string | null | Slug category, khớp chính xác |
+| `tags` | string | null | Danh sách slug tag, phân tách bằng dấu phẩy; nhiều tag là OR |
+| `job_type` | string | null | `fulltime`, `parttime`, `freelance`, `contract`; giá trị lạ trả danh sách rỗng |
+| `salary_min` | decimal | null | Logic Python: `salary_max >= X` hoặc (`salary_max IS NULL` và `salary_min >= X`) |
+| `salary_max` | decimal | null | `salary_min <= X` |
+| `location` | string | null | Khớp một phần, case-insensitive |
+| `timezone` | string | null | Khớp chính xác |
+| `page` | int | 1 | Phải `>= 1` |
+| `page_size` | int | 20 | Phải trong `1..100` |
+
+### Điều kiện public
+
+Chỉ trả job thỏa **tất cả**:
+
+1. `jobs.status = 'approved'`
+2. `jobs.expires_at IS NULL OR jobs.expires_at > now()`
+3. `hr_profiles.account_status = 'ACTIVE'`
+
+Ghi chú: điều kiện `ACTIVE` strict hơn Python (`!= blocked`). Quyết định này cần được ghi vào `docs/DECISIONS.md` trước khi triển khai sync/outbox.
+
+### Sort
+
+Cố định:
+
+```text
+created_at DESC, id DESC
+```
+
+### Response 200
+
+```json
+{
+  "items": [
+    {
+      "id": 1,
+      "title": "React Developer",
+      "slug": "react-developer",
+      "company_name": "Corp",
+      "category": { "id": 1, "name": "Frontend", "slug": "frontend" },
+      "job_type": "fulltime",
+      "location": "Vietnam",
+      "timezone": "UTC+7",
+      "salary_min": 1000.00,
+      "salary_max": 2000.00,
+      "currency": "USD",
+      "tags": ["React"],
+      "tag_slugs": ["react"],
+      "created_at": "2026-12-02T10:00:00Z"
+    }
+  ],
+  "page": 1,
+  "page_size": 20,
+  "total": 1,
+  "total_pages": 1
+}
+```
+
+### Lỗi
+
+| Status | Code | Khi nào |
+|---|---|---|
+| 422 | `validation_error` | `page < 1`, `page_size` ngoài `1..100`, hoặc param số không parse được |
+| 404 | `http_404` | Không có route |
+| 500 | `internal_error` | Lỗi không xử lý |
+
+## 4. Ghi chú triển khai
+
+- `hr_profiles` là projection read-only nội bộ của Job Service; chưa có endpoint sync từ Auth Service.
+- Test seed trực tiếp `hr_profiles` để kiểm chứng visibility.
+- `tags`/`tag_slugs` được sort theo `tag.id` để ổn định response.
+- Chưa có `GET /api/jobs/{id}`, view counting, HR/Admin.
