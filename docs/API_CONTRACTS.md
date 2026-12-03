@@ -5,6 +5,8 @@
 Đã triển khai:
 
 - `GET /api/jobs` — danh sách job public, filter + phân trang.
+- `GET /api/categories` — danh mục active.
+- `GET /api/tags` — tag active.
 
 Chưa triển khai:
 
@@ -119,7 +121,48 @@ created_at DESC, id DESC
 | 404 | `http_404` | Không có route |
 | 500 | `internal_error` | Lỗi không xử lý |
 
-## 4. Ghi chú triển khai
+## 4. GET /api/categories
+
+Danh sách category đang active, dùng cho filter và trang danh mục.
+
+- Chỉ trả `is_active = true`.
+- Sort: `sort_order ASC, id ASC`.
+
+**Response 200:**
+
+```json
+[
+  {
+    "id": 1,
+    "name": "Frontend",
+    "slug": "frontend",
+    "sort_order": 1,
+    "is_active": true
+  }
+]
+```
+
+## 5. GET /api/tags
+
+Danh sách tag đang active, dùng cho filter và chọn tag.
+
+- Chỉ trả `is_active = true`.
+- Sort: `name ASC, id ASC`.
+
+**Response 200:**
+
+```json
+[
+  {
+    "id": 1,
+    "name": "React",
+    "slug": "react",
+    "is_active": true
+  }
+]
+```
+
+## 6. Ghi chú triển khai
 
 - `hr_profiles` là projection read-only nội bộ của Job Service; chưa có endpoint sync từ Auth Service.
 - Test seed trực tiếp `hr_profiles` để kiểm chứng visibility.

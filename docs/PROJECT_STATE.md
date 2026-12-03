@@ -1,7 +1,7 @@
 # Project State
 
 ## Current Phase
-Job Service — public job listing slice.
+Job Service — public job list + catalog read.
 
 ## Completed
 - Ubuntu 24.04 on WSL2
@@ -14,6 +14,7 @@ Job Service — public job listing slice.
 - PostgreSQL + Flyway migrations V1–V5: categories, tags, hr_profiles, jobs, job_tags
 - JPA entities for the job read model
 - Public `GET /api/jobs` with keyword/category/tags/job type/salary/location/timezone filters and offset pagination
+- Public `GET /api/categories`, `GET /api/tags` returning active catalog data
 - Integration tests with Testcontainers PostgreSQL
 
 ## Current Architecture
