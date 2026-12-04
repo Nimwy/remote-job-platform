@@ -39,6 +39,10 @@ public final class JobSpecifications {
         };
     }
 
+    public static Specification<Job> id(Long id) {
+        return (root, query, cb) -> cb.equal(root.get("id"), id);
+    }
+
     public static Specification<Job> keyword(String keyword) {
         String like = "%" + keyword.toLowerCase(Locale.ROOT) + "%";
         return (root, query, cb) -> {

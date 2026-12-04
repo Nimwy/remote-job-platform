@@ -5,12 +5,12 @@
 Đã triển khai:
 
 - `GET /api/jobs` — danh sách job public, filter + phân trang.
+- `GET /api/jobs/{id}` — chi tiết job public, contacts HR, view counting.
 - `GET /api/categories` — danh mục active.
 - `GET /api/tags` — tag active.
 
 Chưa triển khai:
 
-- `GET /api/jobs/{id}` (detail + view counting)
 - Auth Service
 - HR/Admin APIs
 - `hr_profiles` sync/outbox
@@ -162,9 +162,62 @@ Danh sách tag đang active, dùng cho filter và chọn tag.
 ]
 ```
 
-## 6. Ghi chú triển khai
+## 6. GET /api/jobs/{job_id}
+
+Chi tiết job public + contacts HR + view counting.
+
+### Điều kiện public
+
+Giống `GET /api/jobs`: `approved`, chưa hết hạn, HR `ACTIVE`.
+Job không thỏa → `404 job.not_found`.
+
+### View counting
+
+- Cookie `visitor_id` (HttpOnly, SameSite=Lax, 365 ngày).
+- Một visitor chỉ tăng view cho cùng một job tối đa một lần trong 24 giờ.
+- Lần đầu: insert `job_views` + tăng `jobs.views`.
+- Sau 24 giờ: update `viewed_at` + tăng `jobs.views`.
+- Trong 24 giờ: không tăng.
+
+### Response 200
+
+```json
+{
+  "id": 1,
+  "title": "React Developer",
+  "slug": "react-developer",
+  "company_name": "Corp",
+  "category": { "id": 1, "name": "Frontend", "slug": "frontend" },
+  "job_type": "fulltime",
+  "location": "Vietnam",
+  "timezone": "UTC+7",
+  "salary_min": 1000.00,
+  "salary_max": 2000.00,
+  "currency": "USD",
+  "tags": ["React"],
+  "tag_slugs": ["react"],
+  "created_at": "2026-12-02T10:00:00Z",
+  "description": "Build web apps",
+  "requirements": "2+ years React",
+  "views": 1,
+  "expires_at": null,
+  "contacts": [
+    { "channel": "email", "value": "hr@example.com" }
+  ]
+}
+```
+
+### Lỗi
+
+| Status | Code | Khi nào |
+|---|---|---|
+| 404 | `job.not_found` | Job không tồn tại hoặc không public |
+| 422 | `validation_error` | `job_id` không phải số |
+
+## 7. Ghi chú triển khai
 
 - `hr_profiles` là projection read-only nội bộ của Job Service; chưa có endpoint sync từ Auth Service.
-- Test seed trực tiếp `hr_profiles` để kiểm chứng visibility.
+- `hr_profile_contacts` là projection contacts của HR; chưa có sync từ Auth Service.
+- Test seed trực tiếp `hr_profiles`/`hr_profile_contacts` để kiểm chứng detail.
 - `tags`/`tag_slugs` được sort theo `tag.id` để ổn định response.
-- Chưa có `GET /api/jobs/{id}`, view counting, HR/Admin.
+- Chưa có Auth Service, HR/Admin.

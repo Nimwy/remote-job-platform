@@ -45,6 +45,16 @@ public class GlobalExceptionHandler {
                 )));
     }
 
+    @ExceptionHandler(ApiException.class)
+    public ResponseEntity<ApiErrorResponse> handleApiException(ApiException ex) {
+        return ResponseEntity.status(ex.getStatus())
+                .body(new ApiErrorResponse(new ErrorDetail(
+                        ex.getCode(),
+                        ex.getMessage(),
+                        null
+                )));
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiErrorResponse> handleUnexpected(Exception ex) {
         log.error("Unhandled error", ex);

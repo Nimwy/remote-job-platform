@@ -6,7 +6,10 @@ import java.util.List;
 import org.springframework.stereotype.Component;
 
 import com.remotejobplatform.jobservice.dto.CategoryResponse;
+import com.remotejobplatform.jobservice.dto.ContactInfo;
+import com.remotejobplatform.jobservice.dto.JobDetailResponse;
 import com.remotejobplatform.jobservice.dto.JobListItemResponse;
+import com.remotejobplatform.jobservice.entity.HrProfileContact;
 import com.remotejobplatform.jobservice.entity.Job;
 import com.remotejobplatform.jobservice.entity.JobTag;
 import com.remotejobplatform.jobservice.entity.Tag;
@@ -39,6 +42,37 @@ public class JobMapper {
                 sortedTags.stream().map(Tag::getName).toList(),
                 sortedTags.stream().map(Tag::getSlug).toList(),
                 job.getCreatedAt()
+        );
+    }
+
+    public JobDetailResponse toDetail(Job job) {
+        JobListItemResponse item = toListItem(job);
+
+        List<ContactInfo> contacts = job.getHrProfile().getContacts().stream()
+                .sorted(Comparator.comparing(HrProfileContact::getId))
+                .map(contact -> new ContactInfo(contact.getChannel(), contact.getValue()))
+                .toList();
+
+        return new JobDetailResponse(
+                item.id(),
+                item.title(),
+                item.slug(),
+                item.companyName(),
+                item.category(),
+                item.jobType(),
+                item.location(),
+                item.timezone(),
+                item.salaryMin(),
+                item.salaryMax(),
+                item.currency(),
+                item.tags(),
+                item.tagSlugs(),
+                item.createdAt(),
+                job.getDescription(),
+                job.getRequirements(),
+                job.getViews(),
+                job.getExpiresAt(),
+                contacts
         );
     }
 }

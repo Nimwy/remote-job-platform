@@ -6,24 +6,37 @@ import java.util.List;
 import java.util.Map;
 
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.remotejobplatform.jobservice.dto.JobDetailResponse;
 import com.remotejobplatform.jobservice.dto.JobListItemResponse;
 import com.remotejobplatform.jobservice.dto.JobSearchCriteria;
 import com.remotejobplatform.jobservice.dto.PageResponse;
 import com.remotejobplatform.jobservice.exception.InvalidRequestException;
+import com.remotejobplatform.jobservice.service.JobDetailService;
 import com.remotejobplatform.jobservice.service.JobQueryService;
+import com.remotejobplatform.jobservice.service.VisitorCookieService;
+
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 
 @RestController
 @RequestMapping("/api/jobs")
 public class JobController {
 
     private final JobQueryService jobQueryService;
+    private final JobDetailService jobDetailService;
+    private final VisitorCookieService visitorCookieService;
 
-    public JobController(JobQueryService jobQueryService) {
+    public JobController(JobQueryService jobQueryService,
+                         JobDetailService jobDetailService,
+                         VisitorCookieService visitorCookieService) {
         this.jobQueryService = jobQueryService;
+        this.jobDetailService = jobDetailService;
+        this.visitorCookieService = visitorCookieService;
     }
 
     @GetMapping("/health")
@@ -73,5 +86,13 @@ public class JobController {
         );
 
         return jobQueryService.searchPublicJobs(criteria, page, pageSize);
+    }
+
+    @GetMapping("/{jobId}")
+    public JobDetailResponse getJob(@PathVariable Long jobId,
+                                    HttpServletRequest request,
+                                    HttpServletResponse response) {
+        String visitorKey = visitorCookieService.resolveOrCreate(request, response);
+        return jobDetailService.getPublicJob(jobId, visitorKey);
     }
 }
