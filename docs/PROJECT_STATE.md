@@ -1,7 +1,7 @@
 # Project State
 
 ## Current Phase
-Job Service — public job list, catalog, job detail + view counting.
+Job Service — public job list, catalog, job detail + view counting, internal HR projection sync.
 
 ## Completed
 - Ubuntu 24.04 on WSL2
@@ -16,18 +16,20 @@ Job Service — public job list, catalog, job detail + view counting.
 - Public `GET /api/jobs` with keyword/category/tags/job type/salary/location/timezone filters and offset pagination
 - Public `GET /api/jobs/{id}` with HR contacts and 24h view deduplication
 - Public `GET /api/categories`, `GET /api/tags` returning active catalog data
+- Internal `PUT /internal/hr-profiles/{hrUserId}` with versioned full-snapshot sync and contacts replacement
+- `docs/DECISIONS.md` records the projection/versioning/internal-auth decisions
 - Integration tests with Testcontainers PostgreSQL
 
 ## Current Architecture
 Microservices, Monorepo. Job Service owns jobs/catalog and a read-only `hr_profiles` projection. Auth Service is not implemented yet.
 
 ## Next Step
-- Record the `hr_profiles` sync/outbox decision in `docs/DECISIONS.md`.
-- Add Auth Service when the job read slice is stable.
+- Add Auth Service and outbox/retry for projection sync.
+- Implement BLOCKING/UNBLOCKING semantics and 202 responses in Auth Service.
 - Add HR/Admin job APIs.
 
 ## Pending
 - Auth Service
+- Outbox/retry + BLOCKING/UNBLOCKING
 - HR/Admin job APIs
-- `hr_profiles` sync endpoint (including contacts)
-- Projection/outbox design
+- JWT RS256 / kid / JWKS

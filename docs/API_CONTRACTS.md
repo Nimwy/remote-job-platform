@@ -221,3 +221,63 @@ Job không thỏa → `404 job.not_found`.
 - Test seed trực tiếp `hr_profiles`/`hr_profile_contacts` để kiểm chứng detail.
 - `tags`/`tag_slugs` được sort theo `tag.id` để ổn định response.
 - Chưa có Auth Service, HR/Admin.
+
+## 8. Internal API — PUT /internal/hr-profiles/{hr_user_id}
+
+Đồng bộ projection HR từ Auth Service sang Job Service.
+
+### Auth
+
+- Header `X-Internal-Token`.
+- Giá trị lấy từ env `INTERNAL_TOKEN` (property `app.internal-token`).
+- Thiếu/sai → `401 internal.unauthorized`.
+
+### Body — full snapshot
+
+```json
+{
+  "profile_version": 2,
+  "company_name": "New Corp",
+  "account_status": "BLOCKED",
+  "contacts": [
+    { "channel": "email", "value": "hr@example.com" },
+    { "channel": "phone", "value": "0901234567" }
+  ]
+}
+```
+
+- `profile_version`: bắt buộc, `>= 1`.
+- `company_name`: bắt buộc.
+- `account_status`: `ACTIVE` | `BLOCKED` | `PENDING`.
+- `contacts`: full snapshot; `null` tương đương rỗng; channel không trùng, value không rỗng.
+
+### Idempotency
+
+| Trường hợp | Kết quả |
+|---|---|
+| Cùng version + cùng payload | `200`, `result = NO_OP` |
+| Cùng version + payload khác | `409 projection.version_conflict` |
+| Version cũ hơn | `409 projection.stale_version` |
+| Version mới hơn | `200`, `result = APPLIED` |
+
+### Response 200
+
+```json
+{
+  "hr_user_id": 2001,
+  "profile_version": 2,
+  "result": "APPLIED"
+}
+```
+
+### Lỗi
+
+| Status | Code | Khi nào |
+|---|---|---|
+| 401 | `internal.unauthorized` | Thiếu/sai internal token |
+| 409 | `projection.version_conflict` | Cùng version, payload khác |
+| 409 | `projection.stale_version` | Version cũ hơn |
+| 409 | `projection.concurrent_update` | Insert đồng thời |
+| 422 | `validation_error` | Body/field không hợp lệ |
+
+> Chưa triển khai outbox/retry phía Auth Service. Quyết định chi tiết xem `docs/DECISIONS.md`.
