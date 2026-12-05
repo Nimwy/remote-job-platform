@@ -1,0 +1,70 @@
+package com.remotejobplatform.authservice.exception;
+
+import java.util.List;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+@RestControllerAdvice
+public class GlobalExceptionHandler {
+
+    public record FieldErrorDetail(String field, String reason) {
+    }
+
+    public record ErrorDetail(String code, String message, List<FieldErrorDetail> details) {
+    }
+
+    public record ApiErrorResponse(ErrorDetail error) {
+    }
+
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
+    @ExceptionHandler(ApiException.class)
+    public ResponseEntity<ApiErrorResponse> handleApiException(ApiException ex) {
+        return ResponseEntity.status(ex.getStatus())
+                .body(new ApiErrorResponse(new ErrorDetail(
+                        ex.getCode(),
+                        ex.getMessage(),
+                        null
+                )));
+    }
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<ApiErrorResponse> handleValidation(MethodArgumentNotValidException ex) {
+        List<FieldErrorDetail> details = ex.getBindingResult().getFieldErrors().stream()
+                .map(error -> new FieldErrorDetail(error.getField(), error.getDefaultMessage()))
+                .toList();
+        return validationError(details);
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ApiErrorResponse> handleUnreadableBody(HttpMessageNotReadableException ex) {
+        return validationError(List.of(new FieldErrorDetail("body", "JSON không hợp lệ")));
+    }
+
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<ApiErrorResponse> handleUnexpected(Exception ex) {
+        log.error("Unhandled auth error", ex);
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(new ApiErrorResponse(new ErrorDetail(
+                        "internal_error",
+                        "Internal server error",
+                        null
+                )));
+    }
+
+    private ResponseEntity<ApiErrorResponse> validationError(List<FieldErrorDetail> details) {
+        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY)
+                .body(new ApiErrorResponse(new ErrorDetail(
+                        "validation_error",
+                        "Dữ liệu không hợp lệ",
+                        details
+                )));
+    }
+}

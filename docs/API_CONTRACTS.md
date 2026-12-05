@@ -281,3 +281,117 @@ Job không thỏa → `404 job.not_found`.
 | 422 | `validation_error` | Body/field không hợp lệ |
 
 > Chưa triển khai outbox/retry phía Auth Service. Quyết định chi tiết xem `docs/DECISIONS.md`.
+
+## 9. Auth Service — POST /api/auth/register
+
+Base URL dev: `http://localhost:8081`.
+
+### Request
+
+```json
+{
+  "name": "Nguyen Van A",
+  "email": "HR@Example.com",
+  "password": "secret123",
+  "company_name": "Corp"
+}
+```
+
+- `name`: 1–100 ký tự.
+- `email`: hợp lệ, unique; được normalize lowercase.
+- `password`: 8–100 ký tự.
+- `company_name`: 1–150 ký tự.
+
+### Response 201
+
+```json
+{
+  "id": 1,
+  "role": "hr",
+  "name": "Nguyen Van A",
+  "email": "hr@example.com",
+  "company_name": "Corp",
+  "status": "pending",
+  "created_at": "2026-12-05T10:00:00Z"
+}
+```
+
+- Không trả `password_hash`.
+- HR mới có `status = pending`, cần Admin duyệt.
+- API trả `role`/`status` lowercase; DB lưu uppercase `HR`/`PENDING`.
+
+### Lỗi
+
+| Status | Code | Khi nào |
+|---|---|---|
+| 409 | `auth.email_exists` | Email đã tồn tại (case-insensitive) |
+| 422 | `validation_error` | Body/field không hợp lệ |
+| 500 | `internal_error` | Lỗi không xử lý |
+
+## 10. Auth Service — POST /api/auth/login
+
+Base URL dev: `http://localhost:8081`.
+
+### Request
+
+```json
+{
+  "email": "hr@example.com",
+  "password": "secret123"
+}
+```
+
+### Response 200
+
+```json
+{
+  "id": 1,
+  "role": "hr",
+  "name": "Nguyen Van A",
+  "email": "hr@example.com",
+  "company_name": "Corp",
+  "status": "pending",
+  "created_at": "2026-12-05T10:00:00Z"
+}
+```
+
+- Đặt cookie `access_token`:
+  - HttpOnly
+  - SameSite=Lax
+  - Path=/
+  - Max-Age 15 phút
+  - Secure theo `app.auth-cookie-secure`
+- Access token là JWT RS256, claims:
+  - `iss=auth-service`
+  - `aud=job-service`
+  - `sub=<user_id>`
+  - `roles=["HR"|"ADMIN"]`
+  - `exp`, `iat`, `jti`
+  - header có `kid=dev-1`
+- Chưa có refresh token; sẽ bổ sung ở slice sau.
+
+### Lỗi
+
+| Status | Code | Khi nào |
+|---|---|---|
+| 401 | `auth.invalid_credentials` | Sai email/password |
+| 401 | `auth.user_blocked` | Tài khoản bị khoá |
+| 422 | `validation_error` | Body/field không hợp lệ |
+
+## 11. Auth Service — GET /api/auth/me
+
+Yêu cầu cookie `access_token` hợp lệ.
+
+### Response 200
+
+Cùng shape `UserResponse` như login/register.
+
+### Lỗi
+
+| Status | Code | Khi nào |
+|---|---|---|
+| 401 | `auth.unauthorized` | Không có cookie |
+| 401 | `auth.invalid_token` | Token sai/hết hạn |
+| 401 | `auth.user_blocked` | Tài khoản bị khoá |
+
+> JWT key pair hiện được generate lúc khởi động (dev). Production cần key cố định/JWKS.

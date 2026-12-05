@@ -47,3 +47,21 @@
 - Cookie `visitor_id`; tối đa 1 view/job/24h.
 - Dùng `job_views` unique `(job_id, visitor_key)` + `ON CONFLICT DO NOTHING`.
 - Tăng `jobs.views` bằng UPDATE atomic, không đọc-sửa-ghi.
+
+## D-008 — Auth Service registration
+- Auth Service chạy port `8081`, database riêng `auth_service`.
+- HR đăng ký email/password; role `HR`, status `PENDING`.
+- Password hash Argon2id; không trả hash qua API.
+- Email normalize lowercase; unique.
+- API trả `role`/`status` lowercase; DB lưu uppercase.
+- Password tối thiểu 8 ký tự (fix so với Python).
+- Login/JWT/refresh sẽ ở slice sau.
+
+## D-009 — Access JWT + login/me
+- Access JWT RS256, TTL 15 phút.
+- Claims: `iss=auth-service`, `aud=job-service`, `sub`, `roles`, `exp`, `iat`, `jti`; header `kid=dev-1`.
+- Token đặt trong cookie `access_token` HttpOnly, SameSite=Lax, Path=/, Secure theo config.
+- `GET /api/auth/me` đọc cookie, verify signature/iss/aud/exp, load lại user từ DB.
+- HR `PENDING` vẫn login/me được; `BLOCKED` bị từ chối.
+- Chưa có refresh token/session table; sẽ bổ sung sau.
+- Dev key pair generate lúc startup; production cần key cố định/JWKS.

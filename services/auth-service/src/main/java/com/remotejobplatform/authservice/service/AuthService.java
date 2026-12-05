@@ -1,0 +1,113 @@
+package com.remotejobplatform.authservice.service;
+
+import java.util.Locale;
+
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.remotejobplatform.authservice.dto.AuthDtos.LoginRequest;
+import com.remotejobplatform.authservice.dto.AuthDtos.LoginResult;
+import com.remotejobplatform.authservice.dto.AuthDtos.RegisterRequest;
+import com.remotejobplatform.authservice.dto.AuthDtos.UserResponse;
+import com.remotejobplatform.authservice.entity.User;
+import com.remotejobplatform.authservice.exception.ApiException;
+import com.remotejobplatform.authservice.repository.UserRepository;
+import com.remotejobplatform.authservice.security.JwtService;
+
+@Service
+public class AuthService {
+
+    private final UserRepository userRepository;
+    private final JwtService jwtService;
+    private final PasswordEncoder passwordEncoder = new Argon2PasswordEncoder(16, 32, 1, 1 << 14, 2);
+
+    public AuthService(UserRepository userRepository, JwtService jwtService) {
+        this.userRepository = userRepository;
+        this.jwtService = jwtService;
+    }
+
+    @Transactional
+    public UserResponse register(RegisterRequest request) {
+        String email = request.email().trim().toLowerCase(Locale.ROOT);
+
+        if (userRepository.existsByEmail(email)) {
+            throw new ApiException(409, "auth.email_exists", "Email đã được đăng ký");
+        }
+
+        User user = new User(
+                User.Role.HR,
+                request.name().trim(),
+                email,
+                passwordEncoder.encode(request.password()),
+                request.companyName().trim(),
+                User.Status.PENDING
+        );
+
+        try {
+            userRepository.saveAndFlush(user);
+        } catch (DataIntegrityViolationException ex) {
+            throw new ApiException(409, "auth.email_exists", "Email đã được đăng ký");
+        }
+
+        return toResponse(user);
+    }
+
+    @Transactional(readOnly = true)
+    public LoginResult login(LoginRequest request) {
+        String email = request.email().trim().toLowerCase(Locale.ROOT);
+
+        User user = userRepository.findByEmail(email)
+                .orElseThrow(() -> new ApiException(
+                        401, "auth.invalid_credentials", "Email hoặc mật khẩu không đúng"));
+
+        if (user.getPasswordHash() == null
+                || !passwordEncoder.matches(request.password(), user.getPasswordHash())) {
+            throw new ApiException(401, "auth.invalid_credentials", "Email hoặc mật khẩu không đúng");
+        }
+
+        if (user.getStatus() == User.Status.BLOCKED) {
+            throw new ApiException(401, "auth.user_blocked", "Tài khoản đã bị khoá");
+        }
+
+        String accessToken = jwtService.issueAccessToken(user);
+        return new LoginResult(toResponse(user), accessToken);
+    }
+
+    @Transactional(readOnly = true)
+    public UserResponse currentUser(String accessToken) {
+        JWTClaimsSet claims = jwtService.parseAccessToken(accessToken);
+
+        Long userId;
+        try {
+            userId = Long.parseLong(claims.getSubject());
+        } catch (RuntimeException ex) {
+            throw new ApiException(401, "auth.invalid_token", "Token không hợp lệ");
+        }
+
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ApiException(
+                        401, "auth.user_not_found", "Người dùng không tồn tại"));
+
+        if (user.getStatus() == User.Status.BLOCKED) {
+            throw new ApiException(401, "auth.user_blocked", "Tài khoản đã bị khoá");
+        }
+
+        return toResponse(user);
+    }
+
+    private UserResponse toResponse(User user) {
+        return new UserResponse(
+                user.getId(),
+                user.getRole().name().toLowerCase(Locale.ROOT),
+                user.getName(),
+                user.getEmail(),
+                user.getCompanyName(),
+                user.getStatus().name().toLowerCase(Locale.ROOT),
+                user.getCreatedAt()
+        );
+    }
+}
