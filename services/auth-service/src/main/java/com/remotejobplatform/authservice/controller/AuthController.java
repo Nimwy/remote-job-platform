@@ -1,7 +1,5 @@
 package com.remotejobplatform.authservice.controller;
 
-import java.time.Duration;
-
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -12,6 +10,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.remotejobplatform.authservice.dto.AuthDtos.LoginRequest;
 import com.remotejobplatform.authservice.dto.AuthDtos.LoginResult;
+import com.remotejobplatform.authservice.dto.AuthDtos.MessageResponse;
 import com.remotejobplatform.authservice.dto.AuthDtos.RegisterRequest;
 import com.remotejobplatform.authservice.dto.AuthDtos.UserResponse;
 import com.remotejobplatform.authservice.exception.ApiException;
@@ -42,8 +41,30 @@ public class AuthController {
     @PostMapping("/login")
     public UserResponse login(@Valid @RequestBody LoginRequest request, HttpServletResponse response) {
         LoginResult result = authService.login(request);
-        authCookieService.setAccessToken(response, result.accessToken(), Duration.ofMinutes(15));
+        authCookieService.setAuthCookies(response, result.accessToken(), result.refreshToken());
         return result.user();
+    }
+
+    @PostMapping("/refresh")
+    public MessageResponse refresh(HttpServletRequest request, HttpServletResponse response) {
+        String refreshToken = authCookieService.resolveRefreshToken(request);
+        if (refreshToken == null) {
+            throw new ApiException(401, "auth.invalid_session", "Phiên đăng nhập không hợp lệ");
+        }
+
+        LoginResult result = authService.refresh(refreshToken);
+        authCookieService.setAuthCookies(response, result.accessToken(), result.refreshToken());
+        return new MessageResponse("Đã làm mới phiên");
+    }
+
+    @PostMapping("/logout")
+    public MessageResponse logout(HttpServletRequest request, HttpServletResponse response) {
+        String refreshToken = authCookieService.resolveRefreshToken(request);
+        if (refreshToken != null) {
+            authService.logout(refreshToken);
+        }
+        authCookieService.clearAuthCookies(response);
+        return new MessageResponse("Đã đăng xuất");
     }
 
     @GetMapping("/me")

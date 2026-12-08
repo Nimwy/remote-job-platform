@@ -3,7 +3,6 @@ package com.remotejobplatform.authservice.service;
 import java.util.Locale;
 
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,11 +22,17 @@ public class AuthService {
 
     private final UserRepository userRepository;
     private final JwtService jwtService;
-    private final PasswordEncoder passwordEncoder = new Argon2PasswordEncoder(16, 32, 1, 1 << 14, 2);
+    private final RefreshTokenService refreshTokenService;
+    private final PasswordEncoder passwordEncoder;
 
-    public AuthService(UserRepository userRepository, JwtService jwtService) {
+    public AuthService(UserRepository userRepository,
+                       JwtService jwtService,
+                       RefreshTokenService refreshTokenService,
+                       PasswordEncoder passwordEncoder) {
         this.userRepository = userRepository;
         this.jwtService = jwtService;
+        this.refreshTokenService = refreshTokenService;
+        this.passwordEncoder = passwordEncoder;
     }
 
     @Transactional
@@ -56,7 +61,7 @@ public class AuthService {
         return toResponse(user);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public LoginResult login(LoginRequest request) {
         String email = request.email().trim().toLowerCase(Locale.ROOT);
 
@@ -74,7 +79,20 @@ public class AuthService {
         }
 
         String accessToken = jwtService.issueAccessToken(user);
-        return new LoginResult(toResponse(user), accessToken);
+        String refreshToken = refreshTokenService.createSession(user);
+        return new LoginResult(toResponse(user), accessToken, refreshToken);
+    }
+
+    @Transactional
+    public LoginResult refresh(String rawRefreshToken) {
+        RefreshTokenService.Rotation rotation = refreshTokenService.rotate(rawRefreshToken);
+        String accessToken = jwtService.issueAccessToken(rotation.user());
+        return new LoginResult(toResponse(rotation.user()), accessToken, rotation.refreshToken());
+    }
+
+    @Transactional
+    public void logout(String rawRefreshToken) {
+        refreshTokenService.revoke(rawRefreshToken);
     }
 
     @Transactional(readOnly = true)

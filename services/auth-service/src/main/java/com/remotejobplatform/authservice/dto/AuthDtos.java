@@ -27,7 +27,13 @@ public final class AuthDtos {
 
     public record LoginResult(
             UserResponse user,
-            String accessToken
+            String accessToken,
+            String refreshToken
+    ) {
+    }
+
+    public record MessageResponse(
+            String detail
     ) {
     }
 

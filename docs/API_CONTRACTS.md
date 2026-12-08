@@ -368,7 +368,11 @@ Base URL dev: `http://localhost:8081`.
   - `roles=["HR"|"ADMIN"]`
   - `exp`, `iat`, `jti`
   - header có `kid=dev-1`
-- Chưa có refresh token; sẽ bổ sung ở slice sau.
+- Đặt thêm cookie `refresh_token`:
+  - HttpOnly, SameSite=Lax, Path=/
+  - Max-Age 7 ngày
+  - Opaque token; hash SHA-256 lưu bảng `sessions`
+- Refresh token được rotate mỗi lần dùng `/api/auth/refresh`.
 
 ### Lỗi
 
@@ -395,3 +399,99 @@ Cùng shape `UserResponse` như login/register.
 | 401 | `auth.user_blocked` | Tài khoản bị khoá |
 
 > JWT key pair hiện được generate lúc khởi động (dev). Production cần key cố định/JWKS.
+
+## 12. Auth Service — POST /api/auth/refresh
+
+Yêu cầu cookie `refresh_token`.
+
+### Hành vi
+
+- Verify refresh token bằng hash SHA-256 trong `sessions`.
+- Token hết hạn → xoá session, `401 auth.session_expired`.
+- User bị `BLOCKED` → `401 auth.user_blocked`.
+- Xoá refresh token cũ, tạo refresh token mới (rotate).
+- Cấp access JWT mới; set lại cả hai cookie.
+
+### Response 200
+
+```json
+{ "detail": "Đã làm mới phiên" }
+```
+
+### Lỗi
+
+| Status | Code | Khi nào |
+|---|---|---|
+| 401 | `auth.invalid_session` | Không có/sai refresh token |
+| 401 | `auth.session_expired` | Refresh token hết hạn |
+| 401 | `auth.user_blocked` | Tài khoản bị khoá |
+
+## 13. Auth Service — POST /api/auth/logout
+
+Yêu cầu cookie `refresh_token` (nếu có).
+
+- Thu hồi refresh token hiện tại.
+- Clear cả `access_token` và `refresh_token`.
+
+### Response 200
+
+```json
+{ "detail": "Đã đăng xuất" }
+```
+
+## 14. Auth Service — Admin quản lý HR
+
+Base path: `/api/admin/users`. Yêu cầu cookie `access_token` của user role `ADMIN`, status `ACTIVE`.
+
+### GET /api/admin/users
+
+Query: `search`, `status` (`pending|active|blocked`), `page` (>=1), `page_size` (1–100).
+
+Response `PagedResponse<AdminUserResponse>`:
+
+```json
+{
+  "items": [
+    {
+      "id": 2,
+      "name": "HR One",
+      "email": "hr1@example.com",
+      "company_name": "Corp One",
+      "status": "pending",
+      "created_at": "2026-12-08T10:00:00Z"
+    }
+  ],
+  "page": 1,
+  "page_size": 20,
+  "total": 1,
+  "total_pages": 1
+}
+```
+
+- Chưa có `job_count` (dữ liệu thuộc job-service).
+
+### POST /api/admin/users/{id}/approve
+
+- Chỉ HR `PENDING` → `ACTIVE`.
+- Sai trạng thái → `400 user.only_pending_can_approve`.
+
+### POST /api/admin/users/{id}/block
+
+- Chuyển HR sang `BLOCKED`.
+- Thu hồi toàn bộ refresh token của HR.
+- **Chưa sync projection sang job-service**; public jobs có thể còn hiển thị cho tới khi outbox/sync được triển khai.
+
+### POST /api/admin/users/{id}/unblock
+
+- Chỉ HR `BLOCKED` → `ACTIVE`.
+- Sai trạng thái → `400 user.only_blocked_can_unblock`.
+
+### Lỗi chung
+
+| Status | Code | Khi nào |
+|---|---|---|
+| 401 | `auth.unauthorized` | Không có access cookie |
+| 401 | `auth.invalid_token` | Token sai/hết hạn |
+| 403 | `auth.forbidden_admin` | Không phải Admin |
+| 404 | `user.hr_not_found` | Không tìm thấy HR |
+| 422 | `validation_error` | `status`/pagination không hợp lệ |

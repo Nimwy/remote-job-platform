@@ -65,3 +65,15 @@
 - HR `PENDING` vẫn login/me được; `BLOCKED` bị từ chối.
 - Chưa có refresh token/session table; sẽ bổ sung sau.
 - Dev key pair generate lúc startup; production cần key cố định/JWKS.
+
+## D-010 — Refresh token/session + Admin HR management
+- Bảng `sessions`: `user_id`, `token_hash` SHA-256, `created_at`, `expires_at`; unique hash, index user/expires.
+- Refresh token opaque, TTL 7 ngày, rotate mỗi lần dùng; lưu hash, không lưu raw.
+- Login set `access_token` + `refresh_token`; access 15 phút, refresh 7 ngày.
+- `/api/auth/refresh` rotate refresh token và cấp access mới; hết hạn → `session_expired`; user blocked → `user_blocked`.
+- `/api/auth/logout` thu hồi refresh token và clear cookies.
+- Admin HR management: list/filter, approve, block, unblock.
+- Block HR thu hồi toàn bộ refresh token của HR.
+- **Chưa sync projection sang job-service**; do đó job public có thể còn hiển thị sau khi block cho tới khi outbox/sync được triển khai.
+- Admin seed tùy chọn từ `ADMIN_EMAIL`/`ADMIN_PASSWORD`; không commit credentials.
+- Admin list chưa có `job_count` (dữ liệu thuộc job-service).
