@@ -1,5 +1,7 @@
 package com.remotejobplatform.authservice.controller;
 
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -7,6 +9,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.remotejobplatform.authservice.dto.AdminActionResult;
 import com.remotejobplatform.authservice.dto.AdminUserResponse;
 import com.remotejobplatform.authservice.dto.PagedResponse;
 import com.remotejobplatform.authservice.security.CurrentUserService;
@@ -39,20 +42,29 @@ public class AdminUserController {
     }
 
     @PostMapping("/{userId}/approve")
-    public AdminUserResponse approve(@PathVariable Long userId, HttpServletRequest request) {
+    public ResponseEntity<AdminUserResponse> approve(@PathVariable Long userId, HttpServletRequest request) {
         currentUserService.requireAdmin(request);
-        return adminUserService.approve(userId);
+        return toResponse(adminUserService.approve(userId));
     }
 
     @PostMapping("/{userId}/block")
-    public AdminUserResponse block(@PathVariable Long userId, HttpServletRequest request) {
+    public ResponseEntity<AdminUserResponse> block(@PathVariable Long userId, HttpServletRequest request) {
         currentUserService.requireAdmin(request);
-        return adminUserService.block(userId);
+        return toResponse(adminUserService.block(userId));
     }
 
     @PostMapping("/{userId}/unblock")
-    public AdminUserResponse unblock(@PathVariable Long userId, HttpServletRequest request) {
+    public ResponseEntity<AdminUserResponse> unblock(@PathVariable Long userId, HttpServletRequest request) {
         currentUserService.requireAdmin(request);
-        return adminUserService.unblock(userId);
+        return toResponse(adminUserService.unblock(userId));
+    }
+
+    /**
+     * 202 = projection chưa được Job Service xác nhận, còn retry.
+     * 200 = không cần sync (idempotent) hoặc đã xong ngay.
+     */
+    private ResponseEntity<AdminUserResponse> toResponse(AdminActionResult result) {
+        HttpStatus status = result.syncPending() ? HttpStatus.ACCEPTED : HttpStatus.OK;
+        return ResponseEntity.status(status).body(result.user());
     }
 }

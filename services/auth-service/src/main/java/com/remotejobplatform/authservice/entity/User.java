@@ -1,10 +1,14 @@
 package com.remotejobplatform.authservice.entity;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 
+import org.hibernate.annotations.BatchSize;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
+import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -12,6 +16,7 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
 
 @Entity
@@ -26,7 +31,17 @@ public class User {
     public enum Status {
         PENDING,
         ACTIVE,
-        BLOCKED
+        BLOCKING,
+        BLOCKED,
+        UNBLOCKING;
+
+        /**
+         * BLOCKING và BLOCKED đều phải bị coi là "không dùng được":
+         * BLOCKING là trạng thái chờ Job Service xác nhận projection BLOCKED.
+         */
+        public boolean isBlockedLike() {
+            return this == BLOCKED || this == BLOCKING;
+        }
     }
 
     @Id
@@ -52,6 +67,13 @@ public class User {
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 20)
     private Status status;
+
+    @Column(name = "profile_version", nullable = false)
+    private long profileVersion;
+
+    @OneToMany(mappedBy = "user", cascade = CascadeType.ALL, orphanRemoval = true)
+    @BatchSize(size = 50)
+    private List<UserContact> contacts = new ArrayList<>();
 
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -109,6 +131,31 @@ public class User {
 
     public void setStatus(Status status) {
         this.status = status;
+    }
+
+    public long getProfileVersion() {
+        return profileVersion;
+    }
+
+    public void setProfileVersion(long profileVersion) {
+        this.profileVersion = profileVersion;
+    }
+
+    public long nextProfileVersion() {
+        this.profileVersion = this.profileVersion + 1;
+        return this.profileVersion;
+    }
+
+    public List<UserContact> getContacts() {
+        return contacts;
+    }
+
+    public void setName(String name) {
+        this.name = name;
+    }
+
+    public void setCompanyName(String companyName) {
+        this.companyName = companyName;
     }
 
     public Instant getCreatedAt() {

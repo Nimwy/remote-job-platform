@@ -36,6 +36,7 @@
 - Auth chỉ chuyển `BLOCKED`/`ACTIVE` sau khi Job Service ACK.
 - Outbox/retry thuộc Auth Service; trả `202` khi còn chờ ACK.
 - Transition nội bộ `BLOCKING → BLOCKED` không tăng `profile_version`.
+- Đã triển khai: xem D-013.
 
 ## D-006 — JWT (tương lai)
 - Auth Service ký RS256, Job Service verify bằng `kid`/JWKS.
@@ -77,3 +78,32 @@
 - **Chưa sync projection sang job-service**; do đó job public có thể còn hiển thị sau khi block cho tới khi outbox/sync được triển khai.
 - Admin seed tùy chọn từ `ADMIN_EMAIL`/`ADMIN_PASSWORD`; không commit credentials.
 - Admin list chưa có `job_count` (dữ liệu thuộc job-service).
+
+## D-011 — Projection outbox + retry (Auth → Job)
+- Auth tăng `users.profile_version` mỗi lần projection-relevant thay đổi (approve/block/unblock).
+- `projection_outbox` một dòng/HR (`UNIQUE(user_id)`) lưu snapshot mới nhất: `profile_version`, `company_name`, `account_status`, `status (PENDING|DONE)`, `attempts`, `last_error`, `next_attempt_at`.
+- Ghi outbox trong transaction của Admin action; sync HTTP chạy **sau commit** để không giữ transaction DB khi gọi mạng.
+- Sync ngay 1 lần; thất bại → `PENDING` + backoff (15s × 2^n, tối đa 10 phút).
+- Scheduler `PROJECTION_RETRY_INTERVAL_MS` (mặc định 30s) retry tối đa 50 dòng mỗi lượt.
+- Snapshot mới **replace** outbox cũ (không tạo dòng mới) → không retry vô hạn bản cũ.
+- Sync là best-effort: response Admin trả `projection_sync = QUEUED`, không chặn theo kết quả sync.
+- Contacts gửi sang Job Service hiện là rỗng vì auth-service chưa có `user_contacts`; sẽ nối khi bảng đó được thêm.
+- System token dùng `X-Internal-Token`; chưa có mTLS.
+
+## D-012 — `user_contacts` + HR profile API
+- Bảng `user_contacts`: `user_id`, `channel`, `value`, unique `(user_id, channel)`, check channel whitelist.
+- Contacts là **full snapshot**: PATCH `/api/hr/profile` thay thế toàn bộ, không merge.
+- Mọi thay đổi profile (name/company/contacts) làm tăng `profile_version` và ghi outbox; không đổi → không tăng.
+- `ProjectionSyncService` đọc contacts tại thời điểm sync và gửi kèm snapshot sang Job Service.
+- Chỉ HR `ACTIVE` truy cập `/api/hr/profile` (parity với Python `require_active_hr`).
+- Load user kèm contacts bằng `@EntityGraph` để tránh `LazyInitializationException` khi `open-in-view=false`.
+
+## D-013 — BLOCKING/UNBLOCKING + 202
+- `users.status` mở rộng: `PENDING`, `ACTIVE`, `BLOCKING`, `BLOCKED`, `UNBLOCKING`.
+- Block: `ACTIVE|UNBLOCKING → BLOCKING` + outbox desired `BLOCKED`; ACK → `BLOCKED`.
+- Unblock: `BLOCKED|BLOCKING → UNBLOCKING` + outbox desired `ACTIVE`; ACK → `ACTIVE`.
+- Approve: `PENDING → ACTIVE` + outbox `ACTIVE` (public chỉ bắt đầu khi Job Service nhận).
+- `isBlockedLike()` coi `BLOCKING` như `BLOCKED` cho login/refresh/me/HR/Admin guard.
+- Sync thành công trong `ProjectionSyncService` gọi `applyAck` để kết thúc trạng thái chuyển tiếp, **không** tăng `profile_version`.
+- Admin action trả `202 Accepted` khi còn chờ ACK, `200` khi idempotent.
+- Giới hạn: HR `BLOCKING` có thể còn public cho tới khi Job Service nhận `BLOCKED` (eventual consistency, không distributed transaction).

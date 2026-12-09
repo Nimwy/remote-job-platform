@@ -458,6 +458,8 @@ Response `PagedResponse<AdminUserResponse>`:
       "email": "hr1@example.com",
       "company_name": "Corp One",
       "status": "pending",
+      "profile_version": 0,
+      "projection_sync": null,
       "created_at": "2026-12-08T10:00:00Z"
     }
   ],
@@ -468,23 +470,61 @@ Response `PagedResponse<AdminUserResponse>`:
 }
 ```
 
+- `profile_version`: phiên bản projection hiện tại của HR.
+- `projection_sync`: `null` khi chỉ đọc; `"QUEUED"` sau approve/block/unblock.
 - Chưa có `job_count` (dữ liệu thuộc job-service).
 
 ### POST /api/admin/users/{id}/approve
 
 - Chỉ HR `PENDING` → `ACTIVE`.
+- Tăng `profile_version`, ghi `projection_outbox` snapshot `ACTIVE`, sync sau commit.
+- Trả **`202 Accepted`** khi còn chờ sync; **`200`** nếu idempotent.
 - Sai trạng thái → `400 user.only_pending_can_approve`.
 
 ### POST /api/admin/users/{id}/block
 
-- Chuyển HR sang `BLOCKED`.
-- Thu hồi toàn bộ refresh token của HR.
-- **Chưa sync projection sang job-service**; public jobs có thể còn hiển thị cho tới khi outbox/sync được triển khai.
+- HR `ACTIVE` (hoặc `UNBLOCKING`) → **`BLOCKING`** (trạng thái chuyển tiếp, chưa phải `BLOCKED`).
+- Thu hồi toàn bộ refresh token ngay.
+- Tăng `profile_version`, ghi outbox snapshot **`BLOCKED`**, sync sang Job Service.
+- Job Service nhận `BLOCKED` → loại HR khỏi public jobs; **sau khi ACK** auth mới chuyển `BLOCKING → BLOCKED`.
+- Trả `202 Accepted` khi còn chờ ACK. `BLOCKING`/`BLOCKED` là idempotent.
+- Trong lúc `BLOCKING`, user bị coi như bị khoá (login/refresh/`me` đều bị từ chối).
 
 ### POST /api/admin/users/{id}/unblock
 
-- Chỉ HR `BLOCKED` → `ACTIVE`.
+- HR `BLOCKED` (hoặc `BLOCKING`) → **`UNBLOCKING`**.
+- Tăng `profile_version`, ghi outbox snapshot **`ACTIVE`**, sync sang Job Service.
+- **Sau khi ACK** auth mới chuyển `UNBLOCKING → ACTIVE`, nên job không public lại quá sớm.
+- Trả `202 Accepted`; `ACTIVE` là idempotent → `200`.
 - Sai trạng thái → `400 user.only_blocked_can_unblock`.
+
+### Trạng thái user
+
+| Giá trị | Ý nghĩa | Dùng được? |
+|---|---|---|
+| `pending` | Chờ Admin duyệt | Không |
+| `active` | Bình thường | Có |
+| `blocking` | Đang chờ Job Service ACK `BLOCKED` | Không |
+| `blocked` | Đã khoá | Không |
+| `unblocking` | Đang chờ Job Service ACK `ACTIVE` | Không |
+
+- `profile_version` chỉ tăng khi **payload projection** đổi; chuyển nội bộ `BLOCKING→BLOCKED`/`UNBLOCKING→ACTIVE` không tăng.
+
+### Giới hạn nhất quán (eventual consistency)
+
+- Nếu Job Service không truy cập được, projection có thể tạm thời cũ: HR `BLOCKING` vẫn có thể còn hiển thị public cho tới khi sync `BLOCKED` thành công.
+- Outbox + retry đảm bảo cuối cùng đồng bộ; không có giao dịch phân tán.
+
+### Ngữ nghĩa `projection_sync`
+
+| Giá trị | Ý nghĩa |
+|---|---|
+| `null` | Endpoint chỉ đọc |
+| `QUEUED` | Đã ghi outbox; sync chạy ngay sau commit và có retry |
+
+- Đồng bộ là **best-effort + retry**, không chặn response.
+- Admin API chưa trả kết quả sync cuối cùng; trạng thái thật nằm ở `projection_outbox` (PENDING/DONE).
+- Snapshot gửi sang Job Service gồm cả `contacts` hiện tại của HR (từ `user_contacts`).
 
 ### Lỗi chung
 
@@ -495,3 +535,58 @@ Response `PagedResponse<AdminUserResponse>`:
 | 403 | `auth.forbidden_admin` | Không phải Admin |
 | 404 | `user.hr_not_found` | Không tìm thấy HR |
 | 422 | `validation_error` | `status`/pagination không hợp lệ |
+
+## 15. Auth Service — HR profile
+
+Base path: `/api/hr/profile`. Yêu cầu cookie `access_token` của user `role=HR`, `status=ACTIVE`.
+
+- HR `PENDING`/`BLOCKED` → `403 auth.hr_not_active`.
+
+### GET /api/hr/profile
+
+```json
+{
+  "id": 2,
+  "name": "HR One",
+  "email": "hr1@example.com",
+  "company_name": "Corp One",
+  "status": "active",
+  "profile_version": 1,
+  "contacts": [
+    { "channel": "email", "value": "hr@corp.vn" }
+  ]
+}
+```
+
+### PATCH /api/hr/profile
+
+Body (mọi field optional; `contacts` là full snapshot):
+
+```json
+{
+  "name": "HR One Updated",
+  "company_name": "Corp New",
+  "contacts": [
+    { "channel": "email", "value": "hr@corp.vn" },
+    { "channel": "phone", "value": "0901234567" }
+  ]
+}
+```
+
+Quy tắc:
+
+- `name`: 1–100 ký tự nếu gửi.
+- `company_name`: tối đa 150 ký tự nếu gửi.
+- `contacts`: tối đa 1 giá trị/kênh; kênh hợp lệ `zalo|telegram|linkedin|phone|email`; value 1–255 ký tự.
+- `contacts` gửi lên **thay thế toàn bộ** contacts cũ (không merge).
+- Nếu dữ liệu thực sự thay đổi: tăng `profile_version`, ghi `projection_outbox`, sync sang Job Service.
+- Không thay đổi gì → `profile_version` giữ nguyên, không ghi outbox.
+
+### Lỗi
+
+| Status | Code | Khi nào |
+|---|---|---|
+| 401 | `auth.unauthorized` / `auth.invalid_token` | Thiếu/sai access cookie |
+| 403 | `auth.forbidden_hr` | Không phải HR |
+| 403 | `auth.hr_not_active` | HR chưa active hoặc bị khoá |
+| 422 | `validation_error` | Field/contact không hợp lệ |

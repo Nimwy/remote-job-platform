@@ -45,8 +45,20 @@ public class CurrentUserService {
                 .orElseThrow(() -> new ApiException(
                         401, "auth.user_not_found", "Người dùng không tồn tại"));
 
-        if (user.getStatus() == User.Status.BLOCKED) {
+        if (user.getStatus().isBlockedLike()) {
             throw new ApiException(401, "auth.user_blocked", "Tài khoản đã bị khoá");
+        }
+        return user;
+    }
+
+    @Transactional(readOnly = true)
+    public User requireActiveHr(HttpServletRequest request) {
+        User user = requireUser(request);
+        if (user.getRole() != User.Role.HR) {
+            throw new ApiException(403, "auth.forbidden_hr", "Không có quyền HR");
+        }
+        if (user.getStatus() != User.Status.ACTIVE) {
+            throw new ApiException(403, "auth.hr_not_active", "Tài khoản HR chưa được duyệt hoặc đã bị khoá");
         }
         return user;
     }

@@ -58,7 +58,7 @@ public class RefreshTokenService {
                 .orElseThrow(() -> new ApiException(
                         401, "auth.user_not_found", "Người dùng không tồn tại"));
 
-        if (user.getStatus() == User.Status.BLOCKED) {
+        if (user.getStatus().isBlockedLike()) {
             throw new ApiException(401, "auth.user_blocked", "Tài khoản đã bị khoá");
         }
 

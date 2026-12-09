@@ -1,7 +1,7 @@
 # Project State
 
 ## Current Phase
-Job Service read/sync + Auth Service register/login/refresh/admin.
+Job Service read/sync + Auth Service register/login/refresh/admin/projection outbox.
 
 ## Completed
 - Ubuntu 24.04 on WSL2
@@ -24,6 +24,9 @@ Job Service read/sync + Auth Service register/login/refresh/admin.
 - Opaque refresh token in `sessions` with 7-day TTL and rotation
 - `POST /api/auth/refresh`, `POST /api/auth/logout`
 - Admin HR management: list/filter, approve, block (revokes sessions), unblock
+- Projection outbox with immediate post-commit sync and scheduled retry/backoff to Job Service
+- `user_contacts` + `GET|PATCH /api/hr/profile` with full-snapshot contacts and version bumping
+- BLOCKING/UNBLOCKING transitional statuses with Job Service ACK and `202 Accepted`
 - Optional admin seed from `ADMIN_EMAIL`/`ADMIN_PASSWORD`
 - `docs/DECISIONS.md` records the projection/versioning/internal-auth decisions
 - Integration tests with Testcontainers PostgreSQL
@@ -32,13 +35,10 @@ Job Service read/sync + Auth Service register/login/refresh/admin.
 Microservices, Monorepo. Job Service owns jobs/catalog and a read-only `hr_profiles` projection. Auth Service is not implemented yet.
 
 ## Next Step
-- Implement Auth → Job Service projection sync + outbox/retry.
-- Implement BLOCKING/UNBLOCKING semantics and 202 responses.
 - Replace dev RSA key pair with stable keys/JWKS.
 - Add HR/Admin job APIs.
 
 ## Pending
-- Projection sync/outbox + BLOCKING/UNBLOCKING
 - Stable RSA keys / JWKS
 - HR/Admin job APIs
 - Admin `job_count` (cross-service)

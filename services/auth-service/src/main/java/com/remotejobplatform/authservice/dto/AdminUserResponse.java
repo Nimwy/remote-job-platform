@@ -8,6 +8,8 @@ public record AdminUserResponse(
         String email,
         String companyName,
         String status,
+        long profileVersion,
+        String projectionSync,
         Instant createdAt
 ) {
 }

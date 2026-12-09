@@ -74,7 +74,7 @@ public class AuthService {
             throw new ApiException(401, "auth.invalid_credentials", "Email hoặc mật khẩu không đúng");
         }
 
-        if (user.getStatus() == User.Status.BLOCKED) {
+        if (user.getStatus().isBlockedLike()) {
             throw new ApiException(401, "auth.user_blocked", "Tài khoản đã bị khoá");
         }
 
@@ -110,7 +110,7 @@ public class AuthService {
                 .orElseThrow(() -> new ApiException(
                         401, "auth.user_not_found", "Người dùng không tồn tại"));
 
-        if (user.getStatus() == User.Status.BLOCKED) {
+        if (user.getStatus().isBlockedLike()) {
             throw new ApiException(401, "auth.user_blocked", "Tài khoản đã bị khoá");
         }
 

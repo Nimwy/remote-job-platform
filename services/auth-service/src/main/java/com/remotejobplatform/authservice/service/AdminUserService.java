@@ -9,6 +9,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.remotejobplatform.authservice.dto.AdminActionResult;
 import com.remotejobplatform.authservice.dto.AdminUserResponse;
 import com.remotejobplatform.authservice.dto.PagedResponse;
 import com.remotejobplatform.authservice.entity.User;
@@ -18,12 +19,18 @@ import com.remotejobplatform.authservice.repository.UserRepository;
 @Service
 public class AdminUserService {
 
+    private static final String PROJECTION_QUEUED = "QUEUED";
+
     private final UserRepository userRepository;
     private final RefreshTokenService refreshTokenService;
+    private final ProjectionSyncService projectionSyncService;
 
-    public AdminUserService(UserRepository userRepository, RefreshTokenService refreshTokenService) {
+    public AdminUserService(UserRepository userRepository,
+                            RefreshTokenService refreshTokenService,
+                            ProjectionSyncService projectionSyncService) {
         this.userRepository = userRepository;
         this.refreshTokenService = refreshTokenService;
+        this.projectionSyncService = projectionSyncService;
     }
 
     @Transactional(readOnly = true)
@@ -44,37 +51,68 @@ public class AdminUserService {
                 statusFilter,
                 pageable
         );
-        return PagedResponse.from(users.map(this::toResponse));
+        return PagedResponse.from(users.map(user -> toResponse(user, null)));
     }
 
     @Transactional
-    public AdminUserResponse approve(Long userId) {
+    public AdminActionResult approve(Long userId) {
         User user = getHrUser(userId);
         if (user.getStatus() != User.Status.PENDING) {
             throw new ApiException(
                     400, "user.only_pending_can_approve", "Chỉ tài khoản pending mới được duyệt");
         }
+
         user.setStatus(User.Status.ACTIVE);
-        return toResponse(user);
+        long version = user.nextProfileVersion();
+        projectionSyncService.recordPendingAndScheduleAfterCommit(user, version, "ACTIVE");
+
+        return new AdminActionResult(toResponse(user, PROJECTION_QUEUED), true);
     }
 
+    /**
+     * Khoá HR: chuyển sang BLOCKING và ghi outbox desired BLOCKED.
+     * Chỉ chuyển hẳn sang BLOCKED khi Job Service ACK (xem ProjectionSyncService).
+     */
     @Transactional
-    public AdminUserResponse block(Long userId) {
+    public AdminActionResult block(Long userId) {
         User user = getHrUser(userId);
-        user.setStatus(User.Status.BLOCKED);
-        refreshTokenService.deleteForUser(user.getId());
-        return toResponse(user);
-    }
 
-    @Transactional
-    public AdminUserResponse unblock(Long userId) {
-        User user = getHrUser(userId);
-        if (user.getStatus() != User.Status.BLOCKED) {
-            throw new ApiException(
-                    400, "user.only_blocked_can_unblock", "Chỉ tài khoản blocked mới được mở khoá");
+        if (user.getStatus() == User.Status.BLOCKED || user.getStatus() == User.Status.BLOCKING) {
+            return new AdminActionResult(toResponse(user, PROJECTION_QUEUED), true);
         }
-        user.setStatus(User.Status.ACTIVE);
-        return toResponse(user);
+        if (user.getStatus() != User.Status.ACTIVE && user.getStatus() != User.Status.UNBLOCKING) {
+            throw new ApiException(400, "user.cannot_block", "Không thể khoá tài khoản ở trạng thái hiện tại");
+        }
+
+        user.setStatus(User.Status.BLOCKING);
+        refreshTokenService.deleteForUser(user.getId());
+
+        long version = user.nextProfileVersion();
+        projectionSyncService.recordPendingAndScheduleAfterCommit(user, version, "BLOCKED");
+
+        return new AdminActionResult(toResponse(user, PROJECTION_QUEUED), true);
+    }
+
+    /**
+     * Mở khoá HR: chuyển sang UNBLOCKING và ghi outbox desired ACTIVE.
+     * Chỉ chuyển hẳn sang ACTIVE khi Job Service ACK, tránh public lại quá sớm.
+     */
+    @Transactional
+    public AdminActionResult unblock(Long userId) {
+        User user = getHrUser(userId);
+
+        if (user.getStatus() == User.Status.ACTIVE) {
+            return new AdminActionResult(toResponse(user, null), false);
+        }
+        if (user.getStatus() != User.Status.BLOCKED && user.getStatus() != User.Status.BLOCKING) {
+            throw new ApiException(400, "user.only_blocked_can_unblock", "Chỉ tài khoản blocked mới được mở khoá");
+        }
+
+        user.setStatus(User.Status.UNBLOCKING);
+        long version = user.nextProfileVersion();
+        projectionSyncService.recordPendingAndScheduleAfterCommit(user, version, "ACTIVE");
+
+        return new AdminActionResult(toResponse(user, PROJECTION_QUEUED), true);
     }
 
     private User getHrUser(Long userId) {
@@ -104,13 +142,15 @@ public class AdminUserService {
         }
     }
 
-    private AdminUserResponse toResponse(User user) {
+    private AdminUserResponse toResponse(User user, String projectionSync) {
         return new AdminUserResponse(
                 user.getId(),
                 user.getName(),
                 user.getEmail(),
                 user.getCompanyName(),
                 user.getStatus().name().toLowerCase(Locale.ROOT),
+                user.getProfileVersion(),
+                projectionSync,
                 user.getCreatedAt()
         );
     }
