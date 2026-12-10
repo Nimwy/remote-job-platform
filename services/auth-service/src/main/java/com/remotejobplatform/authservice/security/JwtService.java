@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import org.springframework.stereotype.Component;
@@ -19,6 +20,7 @@ import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.crypto.RSASSASigner;
 import com.nimbusds.jose.crypto.RSASSAVerifier;
+import com.nimbusds.jose.util.Base64URL;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import com.remotejobplatform.authservice.entity.User;
@@ -68,6 +70,23 @@ public class JwtService {
         } catch (JOSEException ex) {
             throw new IllegalStateException("Cannot issue access token", ex);
         }
+    }
+
+    /**
+     * JWKS công khai để service khác verify access token.
+     * Dev dùng key pair sinh lúc khởi động; production thay bằng key cố định.
+     */
+    public Map<String, Object> jwks() {
+        RSAPublicKey publicKey = (RSAPublicKey) keyPair.getPublic();
+
+        return Map.of("keys", List.of(Map.of(
+                "kty", "RSA",
+                "kid", KEY_ID,
+                "use", "sig",
+                "alg", "RS256",
+                "n", Base64URL.encode(publicKey.getModulus()).toString(),
+                "e", Base64URL.encode(publicKey.getPublicExponent()).toString()
+        )));
     }
 
     public JWTClaimsSet parseAccessToken(String token) {

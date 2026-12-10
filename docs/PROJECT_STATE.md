@@ -27,18 +27,27 @@ Job Service read/sync + Auth Service register/login/refresh/admin/projection out
 - Projection outbox with immediate post-commit sync and scheduled retry/backoff to Job Service
 - `user_contacts` + `GET|PATCH /api/hr/profile` with full-snapshot contacts and version bumping
 - BLOCKING/UNBLOCKING transitional statuses with Job Service ACK and `202 Accepted`
+- Auth Service publishes `GET /api/auth/jwks`; Job Service verifies access JWT (JWKS cache or static key)
+- Job Service HR job APIs: list/get/create/update/submit/close/delete with ownership checks
+- Job Service Admin moderation: list/pending/approve/reject/hide/unhide/delete
+- Job Service HR job stats and scheduled `approved → expired` transition
+- Auth Service rate limiting for login/register/refresh/change-password
+- `POST /api/auth/change-password` with session revocation
 - Optional admin seed from `ADMIN_EMAIL`/`ADMIN_PASSWORD`
 - `docs/DECISIONS.md` records the projection/versioning/internal-auth decisions
 - Integration tests with Testcontainers PostgreSQL
 
 ## Current Architecture
-Microservices, Monorepo. Job Service owns jobs/catalog and a read-only `hr_profiles` projection. Auth Service is not implemented yet.
+Microservices, Monorepo. Auth Service owns users/sessions/contacts; Job Service owns jobs/catalog plus read-only `hr_profiles`/`hr_profile_contacts` projections. Services communicate via internal REST (projection sync) and JWT (JWKS).
 
 ## Next Step
 - Replace dev RSA key pair with stable keys/JWKS.
-- Add HR/Admin job APIs.
+- Add Admin HR listing in Job Service (needs projection data such as job_count).
+- Prepare API Gateway/observability before more services.
 
 ## Pending
 - Stable RSA keys / JWKS
-- HR/Admin job APIs
 - Admin `job_count` (cross-service)
+- Integration/e2e across both services
+- Password reset via email (out of MVP scope)
+- Distributed rate limiting (Redis) when scaling

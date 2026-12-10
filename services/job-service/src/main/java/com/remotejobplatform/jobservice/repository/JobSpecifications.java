@@ -43,6 +43,18 @@ public final class JobSpecifications {
         return (root, query, cb) -> cb.equal(root.get("id"), id);
     }
 
+    public static Specification<Job> status(JobStatus status) {
+        return (root, query, cb) -> cb.equal(root.get("status"), status);
+    }
+
+    public static Specification<Job> hrUserId(Long hrUserId) {
+        return (root, query, cb) -> cb.equal(root.get("hrProfile").get("hrUserId"), hrUserId);
+    }
+
+    public static Specification<Job> categoryId(Long categoryId) {
+        return (root, query, cb) -> cb.equal(root.get("category").get("id"), categoryId);
+    }
+
     public static Specification<Job> keyword(String keyword) {
         String like = "%" + keyword.toLowerCase(Locale.ROOT) + "%";
         return (root, query, cb) -> {

@@ -25,6 +25,12 @@ public final class AuthDtos {
     ) {
     }
 
+    public record ChangePasswordRequest(
+            @NotBlank String currentPassword,
+            @NotBlank @Size(min = 8, max = 100) String newPassword
+    ) {
+    }
+
     public record LoginResult(
             UserResponse user,
             String accessToken,

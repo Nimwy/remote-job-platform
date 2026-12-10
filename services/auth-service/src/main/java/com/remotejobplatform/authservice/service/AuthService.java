@@ -95,6 +95,39 @@ public class AuthService {
         refreshTokenService.revoke(rawRefreshToken);
     }
 
+    /**
+     * Đổi mật khẩu: verify mật khẩu hiện tại, cập nhật hash, thu hồi mọi phiên.
+     * Thu hồi phiên là cải thiện so với Python: mật khẩu đổi thì token cũ không dùng tiếp được.
+     */
+    @Transactional
+    public void changePassword(String accessToken, String currentPassword, String newPassword) {
+        JWTClaimsSet claims = jwtService.parseAccessToken(accessToken);
+
+        Long userId;
+        try {
+            userId = Long.parseLong(claims.getSubject());
+        } catch (RuntimeException ex) {
+            throw new ApiException(401, "auth.invalid_token", "Token không hợp lệ");
+        }
+
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ApiException(
+                        401, "auth.user_not_found", "Người dùng không tồn tại"));
+
+        if (user.getPasswordHash() == null) {
+            throw new ApiException(400, "auth.no_password", "Tài khoản không có mật khẩu");
+        }
+        if (!passwordEncoder.matches(currentPassword, user.getPasswordHash())) {
+            throw new ApiException(400, "auth.invalid_current_password", "Mật khẩu hiện tại không đúng");
+        }
+        if (passwordEncoder.matches(newPassword, user.getPasswordHash())) {
+            throw new ApiException(400, "auth.password_unchanged", "Mật khẩu mới phải khác mật khẩu hiện tại");
+        }
+
+        user.setPasswordHash(passwordEncoder.encode(newPassword));
+        refreshTokenService.deleteForUser(user.getId());
+    }
+
     @Transactional(readOnly = true)
     public UserResponse currentUser(String accessToken) {
         JWTClaimsSet claims = jwtService.parseAccessToken(accessToken);

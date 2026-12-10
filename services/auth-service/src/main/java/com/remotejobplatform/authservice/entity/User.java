@@ -129,6 +129,10 @@ public class User {
         return status;
     }
 
+    public void setPasswordHash(String passwordHash) {
+        this.passwordHash = passwordHash;
+    }
+
     public void setStatus(Status status) {
         this.status = status;
     }

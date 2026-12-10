@@ -107,3 +107,29 @@
 - Sync thành công trong `ProjectionSyncService` gọi `applyAck` để kết thúc trạng thái chuyển tiếp, **không** tăng `profile_version`.
 - Admin action trả `202 Accepted` khi còn chờ ACK, `200` khi idempotent.
 - Giới hạn: HR `BLOCKING` có thể còn public cho tới khi Job Service nhận `BLOCKED` (eventual consistency, không distributed transaction).
+
+## D-014 — Job Service verify JWT + HR job APIs
+- Auth Service công bố JWKS tại `GET /api/auth/jwks` (RSA, `kid`, `RS256`).
+- Job Service verify token bằng: `app.jwt.public-key` (nếu set) hoặc JWKS URL với cache 300s.
+- Verify: signature, `alg=RS256`, `kid`, `iss=auth-service`, `aud=job-service`, `exp`.
+- `roles` lấy từ claim; HR endpoint yêu cầu `["HR"]`.
+- Job Service kiểm tra thêm projection `hr_profiles`: phải tồn tại và `ACTIVE`.
+- HR job APIs: list/get/create/update/submit/close/delete, chỉ thao tác trên job của chính HR.
+- Slug sinh tự động và unique (thêm hậu tố số khi trùng).
+- PATCH dùng semantics `null = không đổi`; chưa hỗ trợ xoá giá trị.
+- Sửa substantive field trên job `approved` → quay lại `pending` (parity Python).
+- Chưa có Admin moderation API trong Job Service.
+
+## D-015 — Admin moderation, HR stats, expiration scheduler
+- Admin moderation nằm trong Job Service, yêu cầu JWT role `ADMIN`; không cần projection HR.
+- Trạng thái cho phép: approve `pending→approved`, reject `pending→rejected` (reason bắt buộc), hide `approved→hidden`, unhide `hidden→approved`.
+- Admin xoá được job ở mọi trạng thái (khác HR chỉ xoá draft/rejected/closed/expired).
+- HR stats trả đủ 7 trạng thái + `total`; bỏ field `open` sai của Python (đã sửa khi port).
+- Scheduler `approved + quá hạn → expired` chạy định kỳ; đây là điểm Python chưa có (dead state).
+
+## D-016 — Rate limiting + change password
+- Rate limiter fixed-window in-memory theo `scope:client_ip`, đủ cho 1 instance; nhiều instance cần Redis.
+- Áp dụng cho login/register/refresh/change-password; 429 `rate_limit_exceeded`.
+- `X-Forwarded-For` chỉ tin khi bật `app.rate-limit.trust-forwarded-header`.
+- Đổi mật khẩu verify mật khẩu hiện tại, chặn trùng mật khẩu cũ, thu hồi **toàn bộ** refresh token sau khi đổi (khác Python — cải thiện bảo mật, chấp nhận user phải đăng nhập lại).
+- Chưa có password reset qua email.

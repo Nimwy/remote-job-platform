@@ -590,3 +590,268 @@ Quy tắc:
 | 403 | `auth.forbidden_hr` | Không phải HR |
 | 403 | `auth.hr_not_active` | HR chưa active hoặc bị khoá |
 | 422 | `validation_error` | Field/contact không hợp lệ |
+
+## 16. Auth Service — GET /api/auth/jwks
+
+Công bố public key để service khác verify access token.
+
+```json
+{
+  "keys": [
+    {
+      "kty": "RSA",
+      "kid": "dev-1",
+      "use": "sig",
+      "alg": "RS256",
+      "n": "...",
+      "e": "AQAB"
+    }
+  ]
+}
+```
+
+- Job Service cache JWKS (mặc định 300s).
+- Dev: key pair sinh lúc khởi động nên restart auth-service sẽ đổi key.
+- Production: cần key cố định (env/secret) hoặc JWKS ổn định.
+
+## 17. Job Service — HR job management
+
+Base path: `/api/hr/jobs`. Yêu cầu cookie `access_token` (JWT do auth-service phát hành).
+
+Điều kiện:
+
+- JWT hợp lệ: signature, `iss=auth-service`, `aud=job-service`, `exp` còn hạn, `kid` khớp.
+- `roles` chứa `HR`.
+- `hr_profiles` của HR tồn tại và `account_status = ACTIVE`.
+  - Chưa sync → `403 hr.profile_not_synced`.
+  - `BLOCKING`/`BLOCKED`/`PENDING` → `403 auth.hr_not_active`.
+
+### GET /api/hr/jobs
+
+Query: `status` (draft/pending/approved/rejected/closed/hidden/expired), `page`, `page_size`.
+
+Response `PagedResponse<HrJobResponse>`, sort `created_at DESC, id DESC`.
+
+### POST /api/hr/jobs
+
+```json
+{
+  "title": "React Developer",
+  "category_id": 1,
+  "job_type": "fulltime",
+  "description": "Build web apps",
+  "requirements": "2+ years React",
+  "location": "Vietnam",
+  "timezone": "UTC+7",
+  "salary_min": 1000,
+  "salary_max": 2000,
+  "currency": "USD",
+  "expires_at": "2027-01-01T00:00:00Z",
+  "tag_ids": [1, 2]
+}
+```
+
+- Tạo với `status = draft`, slug tự sinh (unique, thêm `-2`, `-3` nếu trùng).
+- `location` bắt buộc; `salary_min <= salary_max`; `currency` thuộc `VND|USD|EUR|SGD|JPY|GBP`; `expires_at` phải ở tương lai.
+- `category_id` phải tồn tại và active; `tag_ids` phải tồn tại và active.
+- Response `201`.
+
+### GET /api/hr/jobs/{job_id}
+
+Chỉ job thuộc HR hiện tại; job của HR khác → `404 job.not_found`.
+
+### PATCH /api/hr/jobs/{job_id}
+
+- Field `null`/không gửi = **không đổi** (chưa hỗ trợ set về null).
+- Sửa field substantive (`title`, `description`, `requirements`, `salary_*`, `location`, `job_type`, `category_id`, `tag_ids`) trên job `approved` → tự chuyển `pending`.
+- Sửa field không substantive (`timezone`, `currency`, `expires_at`) giữ nguyên status.
+
+### POST /api/hr/jobs/{job_id}/submit
+
+- Chỉ `draft` hoặc `rejected` → `pending`.
+- `location` phải có.
+- Sai trạng thái → `400 job.only_draft_or_rejected_can_submit`.
+
+### POST /api/hr/jobs/{job_id}/close
+
+- Chỉ `approved` → `closed`.
+- Sai trạng thái → `400 job.only_approved_can_close`.
+
+### DELETE /api/hr/jobs/{job_id}
+
+- Chỉ `draft`, `rejected`, `closed`, `expired`.
+- Sai trạng thái → `400 job.cannot_delete_status`.
+- Thành công → `204`.
+
+### HrJobResponse
+
+```json
+{
+  "id": 1,
+  "title": "React Developer",
+  "slug": "react-developer",
+  "category": { "id": 1, "name": "Frontend", "slug": "frontend" },
+  "job_type": "fulltime",
+  "location": "Vietnam",
+  "timezone": "UTC+7",
+  "salary_min": 1000.00,
+  "salary_max": 2000.00,
+  "currency": "USD",
+  "description": "Build web apps",
+  "requirements": "2+ years React",
+  "status": "draft",
+  "rejection_reason": null,
+  "views": 0,
+  "expires_at": null,
+  "tags": ["React"],
+  "created_at": "2026-12-09T10:00:00Z",
+  "updated_at": "2026-12-09T10:00:00Z"
+}
+```
+
+### Lỗi
+
+| Status | Code | Khi nào |
+|---|---|---|
+| 401 | `auth.unauthorized` | Không có cookie |
+| 401 | `auth.invalid_token` / `auth.token_expired` | Token sai/hết hạn |
+| 403 | `auth.forbidden_hr` | Không phải HR |
+| 403 | `hr.profile_not_synced` | Chưa có projection HR |
+| 403 | `auth.hr_not_active` | HR chưa active/bị khoá |
+| 404 | `job.not_found` | Không sở hữu hoặc không tồn tại |
+| 400 | `job.category_invalid`, `job.tag_invalid`, `job.salary_invalid` | Dữ liệu nghiệp vụ sai |
+| 400 | `job.only_draft_or_rejected_can_submit`, `job.only_approved_can_close`, `job.cannot_delete_status` | Sai trạng thái |
+| 422 | `validation_error` | Payload/pagination không hợp lệ |
+
+## 18. Job Service — Admin job moderation
+
+Base path: `/api/admin/jobs`. Yêu cầu JWT role `ADMIN`.
+
+### GET /api/admin/jobs
+
+Query: `status`, `q`, `hr_id`, `category_id`, `page`, `page_size`.
+
+- `status`: một trong `draft|pending|approved|rejected|closed|hidden|expired`.
+- `q`: tìm trong title/description.
+- Sort `created_at DESC, id DESC`.
+
+### GET /api/admin/jobs/pending
+
+Tương đương `status=pending`.
+
+### POST /api/admin/jobs/{job_id}/approve
+
+- Chỉ `pending` → `approved`, xoá `rejection_reason`.
+- Sai trạng thái → `400 job.only_pending_can_approve`.
+
+### POST /api/admin/jobs/{job_id}/reject
+
+```json
+{ "reason": "Thiếu mô tả chi tiết" }
+```
+
+- Chỉ `pending` → `rejected`, lưu `rejection_reason`.
+- `reason` rỗng → `422 validation_error`.
+- Sai trạng thái → `400 job.only_pending_can_reject`.
+
+### POST /api/admin/jobs/{job_id}/hide
+
+- Chỉ `approved` → `hidden`. Sai trạng thái → `400 job.only_approved_can_hide`.
+
+### POST /api/admin/jobs/{job_id}/unhide
+
+- Chỉ `hidden` → `approved`. Sai trạng thái → `400 job.only_hidden_can_unhide`.
+
+### DELETE /api/admin/jobs/{job_id}
+
+- Xoá vĩnh viễn; `job_views` xoá theo (cascade FK).
+- Không tồn tại → `404 job.not_found`.
+
+### AdminJobResponse
+
+Giống `HrJobResponse` nhưng thêm `company_name` và `hr_user_id`; không có `slug`-based ownership.
+
+### Lỗi
+
+| Status | Code | Khi nào |
+|---|---|---|
+| 401 | `auth.unauthorized` / `auth.invalid_token` | Thiếu/sai token |
+| 403 | `auth.forbidden_admin` | Không phải Admin |
+| 404 | `job.not_found` | Không tồn tại |
+| 400 | `job.only_*` | Sai trạng thái |
+| 422 | `validation_error` | Payload/pagination/status không hợp lệ |
+
+## 19. Job Service — HR job stats
+
+`GET /api/hr/jobs/stats` (JWT `HR`).
+
+```json
+{
+  "total": 4,
+  "draft": 1,
+  "pending": 1,
+  "approved": 1,
+  "rejected": 0,
+  "closed": 1,
+  "hidden": 0,
+  "expired": 0
+}
+```
+
+- Sửa lỗi parity Python: không còn field `open` luôn bằng 0; dùng `approved` cho job đang mở.
+- `total` = tổng các trạng thái trên.
+
+## 20. Job Service — job expiration
+
+- Scheduler chạy mỗi `app.expiration.interval-ms` (mặc định 300000ms).
+- `approved` + `expires_at < now` → `expired` (bulk UPDATE).
+- Public query vẫn tự kiểm tra `expires_at`, scheduler chỉ đồng bộ dữ liệu.
+
+## 21. Auth Service — POST /api/auth/change-password
+
+Yêu cầu cookie `access_token` hợp lệ.
+
+```json
+{
+  "current_password": "secret123",
+  "new_password": "newSecret456"
+}
+```
+
+Quy tắc:
+
+- `new_password`: 8–100 ký tự.
+- Mật khẩu hiện tại phải đúng.
+- Mật khẩu mới phải khác mật khẩu hiện tại.
+- Thành công: cập nhật hash Argon2id, **thu hồi toàn bộ refresh token**, xoá cookie → user phải đăng nhập lại.
+
+Response 200:
+
+```json
+{ "detail": "Đổi mật khẩu thành công, vui lòng đăng nhập lại" }
+```
+
+| Status | Code | Khi nào |
+|---|---|---|
+| 400 | `auth.invalid_current_password` | Mật khẩu hiện tại sai |
+| 400 | `auth.no_password` | Tài khoản không có mật khẩu |
+| 400 | `auth.password_unchanged` | Mật khẩu mới trùng cũ |
+| 401 | `auth.unauthorized` / `auth.invalid_token` | Thiếu/sai token |
+| 422 | `validation_error` | Payload không hợp lệ |
+| 429 | `rate_limit_exceeded` | Vượt giới hạn |
+
+## 22. Rate limiting (Auth Service)
+
+Fixed-window, in-memory, theo `scope:client_ip`.
+
+| Endpoint | Mặc định |
+|---|---|
+| `POST /api/auth/login` | 10 / 60s |
+| `POST /api/auth/register` | 10 / 3600s |
+| `POST /api/auth/refresh` | 30 / 60s |
+| `POST /api/auth/change-password` | 5 / 300s |
+
+- Vượt giới hạn → `429 rate_limit_exceeded`.
+- Cấu hình qua `app.rate-limit.*`.
+- Mặc định dùng `request.remoteAddr`; bật `app.rate-limit.trust-forwarded-header=true` khi chạy sau proxy tin cậy.
+- Giới hạn theo từng instance; nhiều instance cần Redis (chưa làm).
