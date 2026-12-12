@@ -133,3 +133,10 @@
 - `X-Forwarded-For` chỉ tin khi bật `app.rate-limit.trust-forwarded-header`.
 - Đổi mật khẩu verify mật khẩu hiện tại, chặn trùng mật khẩu cũ, thu hồi **toàn bộ** refresh token sau khi đổi (khác Python — cải thiện bảo mật, chấp nhận user phải đăng nhập lại).
 - Chưa có password reset qua email.
+
+## D-017 — Admin catalog CRUD
+- Category/tag do Job Service sở hữu; Admin CRUD nằm trong Job Service (không tách service).
+- Admin list trả cả inactive; danh sách public chỉ trả active.
+- Slug tường minh trùng → 409; slug tự sinh → thêm hậu tố số (parity Python).
+- Deactivate thay vì hard-delete để giữ FK từ `jobs`/`job_tags`.
+- PATCH hỗ trợ `is_active` để bật lại, tiện hơn Python (chỉ có deactivate).

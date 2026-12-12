@@ -31,6 +31,7 @@ Job Service read/sync + Auth Service register/login/refresh/admin/projection out
 - Job Service HR job APIs: list/get/create/update/submit/close/delete with ownership checks
 - Job Service Admin moderation: list/pending/approve/reject/hide/unhide/delete
 - Job Service HR job stats and scheduled `approved → expired` transition
+- Job Service admin catalog CRUD (category/tag create/update/deactivate with slug rules)
 - Auth Service rate limiting for login/register/refresh/change-password
 - `POST /api/auth/change-password` with session revocation
 - `infrastructure/docker-compose.yml`: PostgreSQL + auth-service + job-service with healthchecks
@@ -46,8 +47,8 @@ Job Service read/sync + Auth Service register/login/refresh/admin/projection out
 Microservices, Monorepo. Auth Service owns users/sessions/contacts; Job Service owns jobs/catalog plus read-only `hr_profiles`/`hr_profile_contacts` projections. Services communicate via internal REST (projection sync) and JWT (JWKS).
 
 ## Next Step
+- Bước 4: health check with DB, CSRF origin check, security headers, production config guards.
 - Replace dev RSA key pair with stable keys/JWKS.
-- Add admin catalog CRUD in Job Service (Bước 3).
 - Add Admin HR listing in Job Service (needs projection data such as job_count).
 - Prepare API Gateway/observability before more services.
 

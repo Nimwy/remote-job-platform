@@ -855,3 +855,57 @@ Fixed-window, in-memory, theo `scope:client_ip`.
 - Cấu hình qua `app.rate-limit.*`.
 - Mặc định dùng `request.remoteAddr`; bật `app.rate-limit.trust-forwarded-header=true` khi chạy sau proxy tin cậy.
 - Giới hạn theo từng instance; nhiều instance cần Redis (chưa làm).
+
+## 23. Job Service — Admin catalog management
+
+Base path: `/api/admin`. Yêu cầu JWT role `ADMIN`.
+
+Khác `GET /api/categories|tags` (public, chỉ active): admin thấy **cả inactive**.
+
+### GET /api/admin/categories
+
+Sort `sort_order ASC, id ASC`. Trả `CatalogCategoryResponse` (id, name, slug, sort_order, is_active).
+
+### POST /api/admin/categories
+
+```json
+{ "name": "Backend", "slug": "backend", "sort_order": 2 }
+```
+
+- `name`: 1–100 ký tự (bắt buộc).
+- `slug`: tùy chọn, tối đa 120 ký tự.
+  - Có slug: giữ nguyên, trùng → `409 catalog.category_slug_exists`.
+  - Không slug: sinh từ name; trùng → tự thêm `-2`, `-3`…
+- `sort_order`: >= 0, mặc định 0.
+- Response `201`.
+
+### PATCH /api/admin/categories/{id}
+
+Body optional: `name`, `slug`, `sort_order`, `is_active`.
+
+- `is_active` cho phép bật lại category đã tắt.
+- Slug đổi sang giá trị đã tồn tại → `409`.
+- Không tồn tại → `404 catalog.category_not_found`.
+
+### POST /api/admin/categories/{id}/deactivate
+
+- `is_active = false`; vẫn giữ job cũ tham chiếu (không hard-delete).
+- Category biến mất khỏi `GET /api/categories` (public) nhưng vẫn hiện ở admin list.
+
+### Tags
+
+Tương tự với `/api/admin/tags`:
+
+- `name`: 1–50; `slug`: tối đa 60; không có `sort_order`.
+- Sort theo `name ASC, id ASC`.
+- Mã lỗi: `catalog.tag_slug_exists`, `catalog.tag_not_found`.
+
+### Lỗi chung
+
+| Status | Code | Khi nào |
+|---|---|---|
+| 401 | `auth.unauthorized` / `auth.invalid_token` | Thiếu/sai token |
+| 403 | `auth.forbidden_admin` | Không phải Admin |
+| 404 | `catalog.*_not_found` | Id không tồn tại |
+| 409 | `catalog.*_slug_exists` | Slug trùng |
+| 422 | `validation_error` | Payload không hợp lệ |
