@@ -52,6 +52,7 @@ Test tích hợp dùng Testcontainers nên cần Docker đang chạy.
 - [`docs/API_CONTRACTS.md`](docs/API_CONTRACTS.md) — contract API
 - [`docs/DECISIONS.md`](docs/DECISIONS.md) — quyết định kiến trúc
 - [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) — chạy local bằng Docker
+- [`docs/TESTING.md`](docs/TESTING.md) — test layers, CI, cách đọc kết quả
 - [`docs/PROJECT_STATE.md`](docs/PROJECT_STATE.md) — trạng thái hiện tại
 
 ## Development Environment
