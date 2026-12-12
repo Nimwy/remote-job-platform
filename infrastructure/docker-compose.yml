@@ -1,0 +1,73 @@
+name: remote-job-platform
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: rjp-db
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-remotejob}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Copy infrastructure/.env.example to infrastructure/.env and set POSTGRES_PASSWORD}
+      POSTGRES_DB: postgres
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  auth-service:
+    build:
+      context: ../services/auth-service
+    container_name: rjp-auth
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/auth_service
+      DB_USER: ${POSTGRES_USER:-remotejob}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?missing}
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:?Copy infrastructure/.env.example to infrastructure/.env and set INTERNAL_TOKEN}
+      JOB_SERVICE_URL: http://job-service:8080
+      AUTH_COOKIE_SECURE: "false"
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+    ports:
+      - "${AUTH_PORT:-8081}:8081"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8081/api/auth/jwks >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 30s
+
+  job-service:
+    build:
+      context: ../services/job-service
+    container_name: rjp-job
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/job_service
+      DB_USER: ${POSTGRES_USER:-remotejob}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?missing}
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:?missing}
+      AUTH_SERVICE_JWKS_URL: http://auth-service:8081/api/auth/jwks
+      VISITOR_COOKIE_SECURE: "false"
+    ports:
+      - "${JOB_PORT:-8080}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+      auth-service:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/api/jobs/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 30s
+
+volumes:
+  pgdata:

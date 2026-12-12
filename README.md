@@ -5,25 +5,56 @@ A Microservices-based job recruitment platform built with Java and Spring Boot.
 
 ## Architecture
 
-- Auth Service
-- Job Service
-- Company Service
-- Application Service
-- Notification Service
-- Search Service
+Đã triển khai:
+
+- **Auth Service** (`:8081`) — đăng ký/đăng nhập, JWT RS256 + JWKS, refresh session, hồ sơ HR, Admin quản lý HR
+- **Job Service** (`:8080`) — job public (list/detail), catalog, HR quản lý job, Admin moderation, projection HR
+
+Định hướng thêm (chưa làm): Company, Application, Notification, Search.
 
 ## Technology Stack
 
-- Java 21
-- Spring Boot
-- Spring Cloud
-- PostgreSQL
-- Redis
-- RabbitMQ
-- Docker Compose
+- Java 21, Spring Boot 4.2.0
+- PostgreSQL 16 + Flyway
+- JWT RS256 (Nimbus), Argon2id
+- Docker Compose (local), Testcontainers (test)
+- Maven Wrapper
+
+## Chạy nhanh bằng Docker Compose
+
+```bash
+cd infrastructure
+cp .env.example .env      # điền POSTGRES_PASSWORD và INTERNAL_TOKEN
+docker compose up -d --build
+```
+
+Kiểm tra:
+
+```bash
+curl -s http://localhost:8080/api/jobs/health
+curl -s http://localhost:8081/api/auth/jwks
+```
+
+Chi tiết biến môi trường, migration, reset dữ liệu, xử lý sự cố: xem [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
+
+## Chạy test
+
+```bash
+cd services/job-service && ./mvnw test
+cd services/auth-service && ./mvnw test
+```
+
+Test tích hợp dùng Testcontainers nên cần Docker đang chạy.
+
+## Documentation
+
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — kiến trúc
+- [`docs/API_CONTRACTS.md`](docs/API_CONTRACTS.md) — contract API
+- [`docs/DECISIONS.md`](docs/DECISIONS.md) — quyết định kiến trúc
+- [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) — chạy local bằng Docker
+- [`docs/PROJECT_STATE.md`](docs/PROJECT_STATE.md) — trạng thái hiện tại
 
 ## Development Environment
 
-- Ubuntu 24.04
-- WSL2
-- Maven Wrapper
+- Ubuntu 24.04 trên WSL2
+- Maven Wrapper (`./mvnw`)

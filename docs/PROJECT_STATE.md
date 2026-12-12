@@ -33,6 +33,9 @@ Job Service read/sync + Auth Service register/login/refresh/admin/projection out
 - Job Service HR job stats and scheduled `approved → expired` transition
 - Auth Service rate limiting for login/register/refresh/change-password
 - `POST /api/auth/change-password` with session revocation
+- `infrastructure/docker-compose.yml`: PostgreSQL + auth-service + job-service with healthchecks
+- Multi-stage Dockerfiles for both services and `infrastructure/.env.example`
+- `docs/DEPLOYMENT.md` for local Docker workflow
 - Optional admin seed from `ADMIN_EMAIL`/`ADMIN_PASSWORD`
 - `docs/DECISIONS.md` records the projection/versioning/internal-auth decisions
 - Integration tests with Testcontainers PostgreSQL
@@ -41,6 +44,7 @@ Job Service read/sync + Auth Service register/login/refresh/admin/projection out
 Microservices, Monorepo. Auth Service owns users/sessions/contacts; Job Service owns jobs/catalog plus read-only `hr_profiles`/`hr_profile_contacts` projections. Services communicate via internal REST (projection sync) and JWT (JWKS).
 
 ## Next Step
+- Add GitHub Actions CI for both services.
 - Replace dev RSA key pair with stable keys/JWKS.
 - Add Admin HR listing in Job Service (needs projection data such as job_count).
 - Prepare API Gateway/observability before more services.
