@@ -20,7 +20,7 @@ Tài liệu này mô tả cách chạy test, những gì CI chạy và cách đ�
 | Service/DB | Cùng context integration, gọi JdbcTemplate để assert | `ProjectionOutboxIntegrationTest`, `AdminJobApiIntegrationTest` |
 | Security | Mint JWT trong test, kiểm tra 401/403/signature/expiry | `HrJobApiIntegrationTest` |
 
-Test files được giữ **local-only** theo quy ước hiện tại của dự án (không push). CI chạy code production với các test được cung cấp trong môi trường build.
+Test files là một phần của repository và **được CI chạy**. Không có test nào bị loại khỏi Git.
 
 ## 3. Chạy local
 
@@ -60,6 +60,7 @@ File: `.github/workflows/ci.yml`
 - Lệnh: `./mvnw -B verify` trong từng thư mục service.
 - Docker có sẵn trên runner GitHub → Testcontainers chạy được.
 - Job nào fail thì PR fail; không tự động merge.
+- Toàn bộ test files nằm trong repo nên CI phủ đúng những gì chạy local.
 
 Số lượng test không ghi cố định trong docs để tránh lỗi thời; luôn đọc kết quả CI/surefire reports.
 
