@@ -158,3 +158,29 @@
 - Liên kết theo email nếu tài khoản chưa có `google_id`; xung đột Google khác → 409, không tự ghi đè.
 - User mới từ Google vẫn `PENDING`, cần Admin duyệt.
 - `AuthService.startSession()` dùng chung cho login password và Google để một nơi cấp token.
+
+## D-020 — Frontend: tái dùng Next.js hiện có
+- Giữ Next.js + React + TypeScript của dự án Python; chỉ đổi base URL API và bỏ proxy nội bộ.
+- Lý do: contract REST/JSON giữ nguyên (path, snake_case, error envelope, cookie auth), nên chi phí port frontend thấp hơn viết lại.
+- Hệ quả: cần cấu hình CORS tường minh khi frontend chạy khác origin.
+
+## D-021 — Production: Docker Compose + Nginx + Certbot
+- Dùng cùng compose file với dev, thêm Nginx làm reverse proxy/TLS.
+- Route: `/api/auth/**` → auth-service, `/api/**` khác → job-service, `/` → frontend.
+- Lý do: một mô hình cho dev/prod, ít lệch cấu hình; Nginx đã quen từ dự án Python.
+- Chưa dùng Kubernetes/service mesh.
+
+## D-022 — Giữ Spring Boot 4.2.0
+- Giữ Java 21 + Spring Boot 4.2.0 (Spring Framework 7, Jackson 3).
+- Đánh đổi đã gặp: Testcontainers 2 đổi tên artifact, Jackson 3 bỏ một số `SerializationFeature`, một số thư viện ecosystem còn lag.
+- Xem lại nếu gặp blocker không có workaround; khi đó hạ về Spring Boot 3.5 LTS.
+
+## D-023 — Gateway: Nginx, chưa dùng Spring Cloud Gateway
+- 2 service + 1 frontend chưa cần gateway động.
+- Service discovery chưa cần: URL tĩnh qua env (`AUTH_SERVICE_JWKS_URL`, `JOB_SERVICE_URL`).
+- Spring Cloud Gateway để dành khi số service tăng hoặc cần auth/rate limit tập trung.
+
+## D-024 — Chưa thêm Redis/RabbitMQ
+- Rate limit hiện in-memory theo instance; đủ cho 1 instance.
+- Projection dùng outbox + REST + scheduler, không cần broker.
+- Chỉ thêm khi: cần rate limit chia sẻ giữa nhiều instance (Redis) hoặc event-driven giữa nhiều service (RabbitMQ/Kafka), kèm lý do vận hành cụ thể.

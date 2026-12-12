@@ -119,3 +119,34 @@ RSA key pair hiện sinh lúc khởi động (dev). Production cần key cố đ
 - mTLS giữa service.
 - Distributed rate limiting.
 - Audit log bảo mật (ai khoá HR, ai duyệt job).
+
+## 16. Kế hoạch CORS (khi có frontend)
+
+Hiện chưa cấu hình CORS vì chưa có frontend gọi cross-origin. Khi làm:
+
+- Allowlist tường minh origin frontend (`ALLOWED_ORIGINS`), không dùng `*`.
+- `allowCredentials = true` (vì dùng cookie) → bắt buộc origin cụ thể.
+- Chỉ cho method/header thực dùng (`GET/POST/PATCH/DELETE`, `Content-Type`).
+- Không coi CORS là CSRF protection — CSRF đã có `RequestGuardFilter`.
+
+## 17. Kế hoạch CSP (khi có frontend)
+
+- Chỉ đặt CSP sau khi biết asset/font/script thực tế của Next.js.
+- Tối thiểu: `default-src 'self'`, `frame-ancestors 'none'`, `object-src 'none'`.
+- Không copy CSP mẫu mà chưa kiểm tra inline script/style của Next.
+
+## 18. Quản lý khoá JWT production
+
+Hiện tại (dev): RSA key pair sinh lúc khởi động → restart auth-service làm token cũ invalid.
+
+Production cần:
+- Key pair cố định, nạp từ secret/file, không sinh lại mỗi lần start.
+- `kid` ổn định; hỗ trợ rotate: JWKS trả nhiều key, verify theo `kid` của token.
+- Private key chỉ auth-service giữ; job-service chỉ cần public key/JWKS.
+- Có quy trình rotate: thêm key mới vào JWKS → phát token mới → gỡ key cũ sau TTL access token.
+
+## 19. Kế hoạch mTLS giữa service
+
+`X-Internal-Token` là biện pháp phase 1. Khi chạy nhiều service:
+- mTLS giữa auth-service ↔ job-service (hoặc service mesh).
+- Token nội bộ vẫn giữ như lớp phòng thủ thứ hai.

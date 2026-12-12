@@ -14,11 +14,13 @@ A Microservices-based job recruitment platform built with Java and Spring Boot.
 
 ## Technology Stack
 
-- Java 21, Spring Boot 4.2.0
+- Java 21, Spring Boot 4.2.0 (Spring MVC, Spring Data JPA, Hibernate 7)
 - PostgreSQL 16 + Flyway
-- JWT RS256 (Nimbus), Argon2id
-- Docker Compose (local), Testcontainers (test)
+- JWT RS256 (Nimbus) + JWKS, Argon2id, refresh session
+- Google OAuth (authorization code flow)
+- Docker Compose (local), Testcontainers (test), GitHub Actions (CI)
 - Maven Wrapper
+- Frontend (kế hoạch): tái dùng Next.js + React + TypeScript
 
 ## Chạy nhanh bằng Docker Compose
 
@@ -54,6 +56,9 @@ Test tích hợp dùng Testcontainers nên cần Docker đang chạy.
 - [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) — chạy local bằng Docker
 - [`docs/TESTING.md`](docs/TESTING.md) — test layers, CI, cách đọc kết quả
 - [`docs/PROJECT_STATE.md`](docs/PROJECT_STATE.md) — trạng thái hiện tại
+- [`docs/DATABASE_SCHEMA.md`](docs/DATABASE_SCHEMA.md) — bảng, constraint, index
+- [`docs/PROJECT_MAP.md`](docs/PROJECT_MAP.md) — bản đồ mã nguồn
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) — quy ước nhánh, commit, PR
 
 ## Development Environment
 

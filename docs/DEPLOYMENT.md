@@ -146,3 +146,44 @@ cd services/auth-service && ./mvnw test
 - RSA key pair hiện sinh lúc khởi động (dev) — production cần key cố định/JWKS ổn định.
 - Không commit `infrastructure/.env`.
 - Rate limiter hiện in-memory theo instance; nhiều instance cần Redis.
+
+## 11. Production (kế hoạch, chưa triển khai)
+
+Mô hình đề xuất: **Docker Compose trên VPS + Nginx + Certbot**, dùng cùng compose file với dev nhưng env production.
+
+```text
+Internet ──► Nginx :443 (TLS)
+               ├── /api/auth/**  → auth-service :8081
+               ├── /api/**       → job-service  :8080
+               └── /             → frontend (Next.js, chưa triển khai)
+```
+
+Checklist trước khi mở production:
+
+- [ ] `APP_ENV=production` (bật `ProductionGuard`)
+- [ ] `AUTH_COOKIE_SECURE=true`, `VISITOR_COOKIE_SECURE=true`, `HSTS_ENABLED=true`
+- [ ] `INTERNAL_TOKEN` ≥ 32 ký tự, sinh bằng `openssl rand -hex 32`
+- [ ] `POSTGRES_PASSWORD` mạnh, không dùng giá trị mẫu
+- [ ] RSA key cố định (mount file/secret) — **không** dùng key sinh lúc startup
+- [ ] `ALLOWED_ORIGINS` đúng domain frontend (không dùng `*`)
+- [ ] `ADMIN_PASSWORD` mạnh (nếu seed Admin) và đổi sau lần đăng nhập đầu
+- [ ] Google OAuth redirect URI trỏ domain thật
+- [ ] Backup PostgreSQL định kỳ + đã thử restore
+- [ ] Log không chứa token/cookie/password
+
+Gợi ý Nginx:
+
+```nginx
+location /api/auth/ { proxy_pass http://127.0.0.1:8081; }
+location /api/      { proxy_pass http://127.0.0.1:8080; }
+```
+
+> Khi đặt sau Nginx, chỉ bật `app.rate-limit.trust-forwarded-header=true`
+> nếu Nginx được cấu hình ghi đè `X-Forwarded-For` (không nối thêm giá trị client gửi).
+
+## 12. Vận hành
+
+- Log: `docker compose logs -f <service>`; production nên gắn driver log + rotate.
+- Health: `GET /api/health` của từng service (có kiểm tra DB).
+- Migration: chạy tự động khi khởi động; migration mới phải tương thích ngược (rolling restart).
+- Rollback: giữ image tag trước đó, `docker compose up -d` với tag cũ; DB rollback cần migration down có kiểm soát.

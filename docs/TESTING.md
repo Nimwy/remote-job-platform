@@ -104,3 +104,50 @@ Nguồn: target/surefire-reports/*.txt
 ```
 
 Không viết "đã test" nếu chưa chạy lệnh.
+
+## 8. Danh mục test hiện có
+
+**auth-service**
+| Test | Nội dung |
+|---|---|
+| `AuthRegistrationIntegrationTest` | đăng ký, duplicate, validation, Argon2 |
+| `AuthLoginIntegrationTest` | login/me, sai mật khẩu, token lỗi/hết hạn, blocked |
+| `AuthRefreshLogoutIntegrationTest` | rotate refresh, hết hạn, logout thu hồi |
+| `AuthPasswordIntegrationTest` | đổi mật khẩu, chặn trùng, thu hồi session |
+| `AdminUserIntegrationTest` | list/filter HR, approve/block/unblock, 202 |
+| `HrProfileIntegrationTest` | contacts full snapshot, no-op không tăng version |
+| `ProjectionOutboxIntegrationTest` | outbox sau commit, snapshot thay thế, retry |
+| `GoogleOAuthIntegrationTest` | login redirect, callback, link email, state sai, blocked |
+| `GoogleOAuthDisabledTest` | 501 khi chưa cấu hình (unit) |
+| `AuthHealthAndSecurityIntegrationTest` | health, headers, CSRF, 405/415 |
+| `RateLimiterTest` | fixed-window (unit) |
+
+**job-service**
+| Test | Nội dung |
+|---|---|
+| `JobQueryIntegrationTest` | visibility, filter, sort, pagination, 422 |
+| `JobDetailIntegrationTest` | contacts, view dedup 24h, 404 |
+| `CatalogQueryIntegrationTest` | category/tag active |
+| `HrProfileSyncIntegrationTest` | idempotency, version conflict, stale, replace |
+| `HrJobApiIntegrationTest` | JWT, ownership, CRUD, submit/close, substantive → pending |
+| `AdminJobApiIntegrationTest` | moderation, filter, delete, stats, expiration |
+| `AdminCatalogApiIntegrationTest` | CRUD catalog, slug rules, deactivate/reactivate |
+| `HealthAndSecurityIntegrationTest` | health, headers, CSRF, 405/415 |
+| `JobServiceApplicationTests` | context load |
+
+## 9. Google OAuth trong test
+
+Test dùng một HTTP stub in-process (`com.sun.net.httpserver`) thay Google:
+`/token` trả access token giả, `/userinfo` trả `sub/email/name` cố định.
+Không cần credential Google thật, không gọi mạng ngoài.
+
+## 10. Chạy nhanh
+
+```bash
+# toàn bộ
+cd services/auth-service && ./mvnw test
+cd services/job-service  && ./mvnw test
+
+# một class
+./mvnw -Dtest=GoogleOAuthIntegrationTest test
+```

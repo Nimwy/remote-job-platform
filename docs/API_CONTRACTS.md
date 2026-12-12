@@ -985,3 +985,35 @@ và `Strict-Transport-Security` khi `HSTS_ENABLED=true`.
 - Tài khoản tạo bằng Google có `password_hash = NULL`.
 - `state` một lần dùng: callback xoá cookie sau khi validate.
 - Chưa có endpoint unlink Google khỏi tài khoản.
+
+## 29. Đối chiếu parity với dự án Python
+
+Tổng hợp theo route (không tính health):
+
+| Nhóm | Python | Java | Ghi chú |
+|---|---|---|---|
+| auth | 8 | 8 | register, login, google login/callback, refresh, logout, me, change-password |
+| jobs public | 2 | 2 | list, detail |
+| catalog public | 2 | 2 | categories, tags |
+| HR | 10 | 10 | profile GET/PATCH, jobs list/stats/create/get/patch/delete/submit/close |
+| Admin jobs | 7 | 7 | list, pending, approve, reject, hide, unhide, delete |
+| Admin users | 4 | 4 | list, approve, block, unblock |
+| Admin catalog | 8 | 8 | category 4 + tag 4 |
+| **Tổng** | **41** | **41** | parity đạt |
+
+Java có thêm (không có ở Python):
+
+| Endpoint | Mục đích |
+|---|---|
+| `GET /api/health` (x2 service) | health có kiểm tra DB |
+| `GET /api/auth/jwks` | công bố public key cho job-service |
+| `PUT /internal/hr-profiles/{id}` | đồng bộ projection HR |
+| `GET /api/jobs/health` | giữ tương thích healthcheck cũ |
+
+Khác biệt hành vi có chủ đích (đã ghi trong `DECISIONS.md`):
+
+- JWT RS256 + JWKS thay vì HS256.
+- BLOCKING/UNBLOCKING + `202` + ACK.
+- Rate limit và đổi mật khẩu thu hồi session.
+- `GET /api/hr/jobs/stats` trả `approved` thay cho field `open` luôn bằng 0 của Python.
+- Scheduler `approved → expired`.
