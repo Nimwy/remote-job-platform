@@ -184,3 +184,10 @@
 - Rate limit hiện in-memory theo instance; đủ cho 1 instance.
 - Projection dùng outbox + REST + scheduler, không cần broker.
 - Chỉ thêm khi: cần rate limit chia sẻ giữa nhiều instance (Redis) hoặc event-driven giữa nhiều service (RabbitMQ/Kafka), kèm lý do vận hành cụ thể.
+
+## D-025 — E2E bằng shell script + compose
+- E2E là shell script gọi HTTP thật tới stack compose, không dùng framework UI/e2e nặng.
+- Lý do: cần kiểm chứng projection sync + JWT qua mạng + view dedup, những thứ test từng service không phủ; script chạy được cả local và CI.
+- Chạy nightly + manual (`workflow_dispatch`), không chạy mỗi PR vì build image chậm.
+- Mỗi lần chạy tạo HR/job mới (timestamp) để không xung đột; cuối script dọn job và khoá HR.
+- **Quy ước phát hiện qua e2e**: payload REST giữa service phải dùng `snake_case`; record gửi đi cần `@JsonProperty` tường minh và có test serialize (xem `JobServiceProjectionClientTest`).

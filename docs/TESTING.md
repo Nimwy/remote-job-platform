@@ -151,3 +151,47 @@ cd services/job-service  && ./mvnw test
 # một class
 ./mvnw -Dtest=GoogleOAuthIntegrationTest test
 ```
+
+## 11. E2E cross-service
+
+Mục tiêu: kiểm chứng những gì test từng service không bắt được — projection sync, JWT verify qua mạng, view dedup, ẩn/hiện job.
+
+**Cách chạy**
+
+```bash
+cd ~/projects/remote-job-platform/infrastructure
+cp .env.example .env          # nếu chưa có
+# đảm bảo .env có ADMIN_EMAIL và ADMIN_PASSWORD
+docker compose up -d --build
+
+cd ..
+set -a && . infrastructure/.env && set +a
+./scripts/e2e-smoke.sh
+```
+
+Script tự tạo HR + job mới mỗi lần (email có timestamp), nên chạy lại nhiều lần không xung đột.
+
+**Kịch bản**
+
+1. Health cả 2 service.
+2. Admin đăng nhập.
+3. HR đăng ký (PENDING) → Admin approve (202).
+4. HR đăng nhập → tạo job (retry tới khi projection ACTIVE).
+5. HR submit → Admin approve → job xuất hiện ở `GET /api/jobs`.
+6. `GET /api/jobs/{id}` lần 1: `views = 1`; lần 2 cùng visitor: vẫn `1`.
+7. Admin block HR (202) → job biến mất khỏi public.
+8. Admin unblock (202) → job hiện lại.
+9. Admin hide → job ẩn; unhide → hiện lại.
+10. Dọn: xoá job, khoá HR.
+
+**CI**
+
+`.github/workflows/e2e.yml` chạy `workflow_dispatch` và nightly (01:00 VN).
+Tạo `.env` với secret ngẫu nhiên trong runner, build stack, chạy script, dump log nếu fail, luôn `down -v`.
+Không chạy trên mỗi PR để tránh tăng thời gian CI (build image ~4–6 phút).
+
+**Giới hạn**
+
+- Phụ thuộc Docker + build image; chậm hơn unit test.
+- Không kiểm tra UI (chưa có frontend).
+- Không kiểm tra Google OAuth thật (đã có integration test với stub).

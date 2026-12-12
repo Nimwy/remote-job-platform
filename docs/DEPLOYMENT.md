@@ -187,3 +187,16 @@ location /api/      { proxy_pass http://127.0.0.1:8080; }
 - Health: `GET /api/health` của từng service (có kiểm tra DB).
 - Migration: chạy tự động khi khởi động; migration mới phải tương thích ngược (rolling restart).
 - Rollback: giữ image tag trước đó, `docker compose up -d` với tag cũ; DB rollback cần migration down có kiểm soát.
+
+## 13. Kiểm thử end-to-end
+
+Sau khi stack healthy và `.env` có `ADMIN_EMAIL`/`ADMIN_PASSWORD`:
+
+```bash
+cd ~/projects/remote-job-platform
+set -a && . infrastructure/.env && set +a
+./scripts/e2e-smoke.sh
+```
+
+Script đi qua toàn bộ luồng: duyệt HR → tạo/duyệt job → public → view dedup → khoá/mở HR → ẩn/hiện job.
+Kết thúc bằng `E2E PASS`. Chi tiết kịch bản: `docs/TESTING.md` mục 11.

@@ -1,0 +1,59 @@
+name: E2E
+
+on:
+  workflow_dispatch:
+  schedule:
+    # 18:00 UTC = 01:00 sáng giờ Việt Nam
+    - cron: '0 18 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    name: Cross-service smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Prepare env
+        working-directory: infrastructure
+        run: |
+          cp .env.example .env
+          POSTGRES_PASSWORD="$(openssl rand -hex 16)"
+          INTERNAL_TOKEN="$(openssl rand -hex 32)"
+          ADMIN_PASSWORD="$(openssl rand -hex 12)"
+          cat > .env <<EOF
+          POSTGRES_USER=remotejob
+          POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+          POSTGRES_PORT=5432
+          AUTH_PORT=8081
+          JOB_PORT=8080
+          INTERNAL_TOKEN=${INTERNAL_TOKEN}
+          ADMIN_EMAIL=admin@e2e.local
+          ADMIN_PASSWORD=${ADMIN_PASSWORD}
+          EOF
+          echo "env prepared (secrets are ephemeral)"
+
+      - name: Start stack
+        working-directory: infrastructure
+        run: docker compose up -d --build
+
+      - name: Run e2e smoke
+        run: |
+          set -a
+          . infrastructure/.env
+          set +a
+          ./scripts/e2e-smoke.sh
+
+      - name: Dump logs on failure
+        if: failure()
+        working-directory: infrastructure
+        run: docker compose logs --no-color --tail 300
+
+      - name: Stop stack
+        if: always()
+        working-directory: infrastructure
+        run: docker compose down -v

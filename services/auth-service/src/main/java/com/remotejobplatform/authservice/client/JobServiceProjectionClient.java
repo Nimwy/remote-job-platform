@@ -13,6 +13,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
+
 @Component
 public class JobServiceProjectionClient {
 
@@ -71,9 +73,9 @@ public class JobServiceProjectionClient {
     }
 
     public record ProjectionPayload(
-            long profileVersion,
-            String companyName,
-            String accountStatus,
+            @JsonProperty("profile_version") long profileVersion,
+            @JsonProperty("company_name") String companyName,
+            @JsonProperty("account_status") String accountStatus,
             List<Map<String, String>> contacts
     ) {
     }
