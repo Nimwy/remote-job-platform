@@ -140,3 +140,12 @@
 - Slug tường minh trùng → 409; slug tự sinh → thêm hậu tố số (parity Python).
 - Deactivate thay vì hard-delete để giữ FK từ `jobs`/`job_tags`.
 - PATCH hỗ trợ `is_active` để bật lại, tiện hơn Python (chỉ có deactivate).
+
+## D-018 — Health, CSRF origin, security headers, production guard
+- `/api/health` (cả 2 service) kiểm tra DB; compose healthcheck dùng endpoint này.
+- CSRF origin check chạy cho mọi request thay đổi trạng thái; so khớp tuyệt đối origin, không dùng `startsWith`.
+- Không có Origin/Referer → cho qua (CLI/tool nội bộ), ghi rõ trong SECURITY.md.
+- Security headers áp dụng toàn cục; HSTS bật qua `HSTS_ENABLED` (chỉ khi chạy HTTPS).
+- `ProductionGuard` fail fast khi production thiếu cookie secure/token đủ mạnh/JWKS.
+- Sửa mapping 405/415 từ 500 → đúng mã lỗi.
+- CORS tường minh cho frontend vẫn để bước sau.

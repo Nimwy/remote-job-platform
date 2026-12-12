@@ -6,12 +6,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
-import org.springframework.http.converter.HttpMessageNotReadableException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -43,12 +45,17 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(NoResourceFoundException.class)
     public ResponseEntity<ApiErrorResponse> handleNoResource(NoResourceFoundException ex) {
-        return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                .body(new ApiErrorResponse(new ErrorDetail(
-                        "http_404",
-                        "Không tìm thấy tài nguyên",
-                        null
-                )));
+        return errorResponse(HttpStatus.NOT_FOUND, "http_404", "Không tìm thấy tài nguyên");
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ApiErrorResponse> handleMethodNotSupported(HttpRequestMethodNotSupportedException ex) {
+        return errorResponse(HttpStatus.METHOD_NOT_ALLOWED, "http_405", "Phương thức không được hỗ trợ");
+    }
+
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ApiErrorResponse> handleMediaTypeNotSupported(HttpMediaTypeNotSupportedException ex) {
+        return errorResponse(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "http_415", "Content-Type không được hỗ trợ");
     }
 
     @ExceptionHandler(ApiException.class)
@@ -79,5 +86,10 @@ public class GlobalExceptionHandler {
                         "Dữ liệu không hợp lệ",
                         details
                 )));
+    }
+
+    private ResponseEntity<ApiErrorResponse> errorResponse(HttpStatus status, String code, String message) {
+        return ResponseEntity.status(status)
+                .body(new ApiErrorResponse(new ErrorDetail(code, message, null)));
     }
 }

@@ -909,3 +909,48 @@ Tương tự với `/api/admin/tags`:
 | 404 | `catalog.*_not_found` | Id không tồn tại |
 | 409 | `catalog.*_slug_exists` | Slug trùng |
 | 422 | `validation_error` | Payload không hợp lệ |
+
+## 24. Health (cả hai service)
+
+`GET /api/health` — công khai.
+
+```json
+{ "status": "ok", "service": "job-service" }
+```
+
+- Chạy `SELECT 1` xuống DB của chính service.
+- DB lỗi → `503`:
+
+```json
+{ "status": "error", "code": "health.db_unavailable", "message": "Database không sẵn sàng" }
+```
+
+- `GET /api/jobs/health` vẫn giữ để tương thích, nhưng **không** kiểm tra DB; dùng `/api/health` cho healthcheck.
+
+## 25. Lỗi HTTP chuẩn
+
+| Status | Code | Khi nào |
+|---|---|---|
+| 404 | `http_404` | Route/tài nguyên không tồn tại |
+| 405 | `http_405` | Sai HTTP method (ví dụ POST vào endpoint GET) |
+| 415 | `http_415` | `Content-Type` không được hỗ trợ |
+
+Trước đây 405/415 bị map thành 500 do `@ExceptionHandler(Exception.class)`; đã sửa ở cả 2 service.
+
+## 26. CSRF origin check (cả hai service)
+
+- Áp dụng cho `POST/PUT/PATCH/DELETE`.
+- Header `Origin` (hoặc `Referer`) phải khớp tuyệt đối một origin trong `app.security.allowed-origins`.
+- Mặc định: `http://localhost:3000,http://localhost:3100`.
+- Không có header → cho qua (CLI/tool nội bộ).
+- Sai → `403`:
+
+```json
+{ "error": { "code": "security.csrf_origin_blocked", "message": "Nguồn gốc request không hợp lệ", "details": null } }
+```
+
+## 27. Security headers (cả hai service)
+
+Mọi response có `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+`Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`,
+và `Strict-Transport-Security` khi `HSTS_ENABLED=true`.
