@@ -954,3 +954,34 @@ Trước đây 405/415 bị map thành 500 do `@ExceptionHandler(Exception.class
 Mọi response có `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
 `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`,
 và `Strict-Transport-Security` khi `HSTS_ENABLED=true`.
+
+## 28. Auth Service — Google OAuth
+
+### GET /api/auth/google/login
+
+- Chưa cấu hình `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` → `501 auth.google_not_configured`.
+- Đã cấu hình → `302` tới Google authorize URL với:
+  - `client_id`, `redirect_uri`, `response_type=code`, `scope=openid email profile`, `state`.
+- Sinh `state` ngẫu nhiên 32 byte, lưu cookie `oauth_state` (HttpOnly, SameSite=Lax, Path=/api/auth, TTL 300s).
+
+### GET /api/auth/google/callback?code&state
+
+1. Không cấu hình → `501`.
+2. `state` thiếu/sai/không khớp cookie → `400 auth.google_state_invalid`.
+3. Thiếu `code` → `400 auth.google_missing_code`.
+4. Đổi code lấy access token tại Google token endpoint; lỗi → `400 auth.google_callback_failed`.
+5. Lấy userinfo (`sub`, `email`, `name`); thiếu → `400 auth.google_missing_info`/`auth.google_missing_identity`.
+6. Tìm/tạo user:
+   - `google_id` đã có → dùng lại.
+   - Email đã tồn tại, chưa liên kết → liên kết `google_id`.
+   - Email đã liên kết Google khác → `409 auth.google_link_conflict`.
+   - Chưa có → tạo HR `PENDING` (vẫn phải Admin duyệt).
+7. User `BLOCKED`/`BLOCKING` → `401 auth.user_blocked`.
+8. Thành công: set `access_token` + `refresh_token`, `302` về `FRONTEND_URL`.
+
+### Lưu ý
+
+- Google không bypass bước Admin duyệt HR.
+- Tài khoản tạo bằng Google có `password_hash = NULL`.
+- `state` một lần dùng: callback xoá cookie sau khi validate.
+- Chưa có endpoint unlink Google khỏi tài khoản.

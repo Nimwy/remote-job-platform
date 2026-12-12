@@ -149,3 +149,12 @@
 - `ProductionGuard` fail fast khi production thiếu cookie secure/token đủ mạnh/JWKS.
 - Sửa mapping 405/415 từ 500 → đúng mã lỗi.
 - CORS tường minh cho frontend vẫn để bước sau.
+
+## D-019 — Google OAuth
+- Dùng authorization code flow, gọi token + userinfo endpoint của Google qua backend (không tin dữ liệu browser gửi).
+- `state` ngẫu nhiên 32 byte lưu cookie HttpOnly ngắn hạn (TTL 300s), validate bằng so sánh constant-time; không dùng session server-side.
+- Thiếu credentials → 501 để chạy được dev không cần Google (parity Python).
+- `google_id` thêm vào `users` (unique index có điều kiện cho phép NULL).
+- Liên kết theo email nếu tài khoản chưa có `google_id`; xung đột Google khác → 409, không tự ghi đè.
+- User mới từ Google vẫn `PENDING`, cần Admin duyệt.
+- `AuthService.startSession()` dùng chung cho login password và Google để một nơi cấp token.

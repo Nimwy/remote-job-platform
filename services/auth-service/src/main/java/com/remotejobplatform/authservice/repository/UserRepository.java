@@ -17,6 +17,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     Optional<User> findByEmail(String email);
 
+    Optional<User> findByGoogleId(String googleId);
+
     @EntityGraph(attributePaths = "contacts")
     @Query("select u from User u where u.id = :id")
     Optional<User> findByIdWithContacts(@Param("id") Long id);

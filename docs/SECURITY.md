@@ -104,7 +104,15 @@ RSA key pair hiện sinh lúc khởi động (dev). Production cần key cố đ
 - Compose healthcheck dùng endpoint này.
 - Không trả thông tin nội bộ (host, credential, stack trace) trong response.
 
-## 14. Còn thiếu
+## 14. Google OAuth
+
+- Authorization code flow; token + userinfo lấy ở backend, không tin dữ liệu browser gửi.
+- `state` ngẫu nhiên 32 byte, cookie HttpOnly TTL 300s, so sánh constant-time, dùng một lần.
+- `google_id` unique (NULL allowed).
+- User mới từ Google vẫn `PENDING`, cần Admin duyệt; Google không bypass duyệt.
+- Chưa cấu hình credentials → `501`, không lộ chi tiết cấu hình.
+
+## 15. Còn thiếu
 
 - CORS tường minh cho frontend.
 - CSP (cần biết asset thực tế trước khi đặt).

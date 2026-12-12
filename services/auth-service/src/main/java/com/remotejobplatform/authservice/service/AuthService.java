@@ -78,6 +78,14 @@ public class AuthService {
             throw new ApiException(401, "auth.user_blocked", "Tài khoản đã bị khoá");
         }
 
+        return startSession(user);
+    }
+
+    /**
+     * Cấp access + refresh token cho user đã xác thực (password hoặc Google).
+     */
+    @Transactional
+    public LoginResult startSession(User user) {
         String accessToken = jwtService.issueAccessToken(user);
         String refreshToken = refreshTokenService.createSession(user);
         return new LoginResult(toResponse(user), accessToken, refreshToken);

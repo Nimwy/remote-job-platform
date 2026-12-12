@@ -61,6 +61,9 @@ public class User {
     @Column(name = "password_hash", length = 255)
     private String passwordHash;
 
+    @Column(name = "google_id", length = 255)
+    private String googleId;
+
     @Column(name = "company_name", length = 150)
     private String companyName;
 
@@ -131,6 +134,14 @@ public class User {
 
     public void setPasswordHash(String passwordHash) {
         this.passwordHash = passwordHash;
+    }
+
+    public String getGoogleId() {
+        return googleId;
+    }
+
+    public void setGoogleId(String googleId) {
+        this.googleId = googleId;
     }
 
     public void setStatus(Status status) {

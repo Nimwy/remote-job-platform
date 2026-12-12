@@ -36,6 +36,7 @@ Job Service read/sync + Auth Service register/login/refresh/admin/projection out
 - CSRF origin verification + security headers + production config guards
 - Correct 405/415 error mapping
 - `docs/SECURITY.md`
+- Google OAuth login/callback with state cookie, link-by-email, and `501` when unconfigured
 - Auth Service rate limiting for login/register/refresh/change-password
 - `POST /api/auth/change-password` with session revocation
 - `infrastructure/docker-compose.yml`: PostgreSQL + auth-service + job-service with healthchecks
@@ -51,7 +52,7 @@ Job Service read/sync + Auth Service register/login/refresh/admin/projection out
 Microservices, Monorepo. Auth Service owns users/sessions/contacts; Job Service owns jobs/catalog plus read-only `hr_profiles`/`hr_profile_contacts` projections. Services communicate via internal REST (projection sync) and JWT (JWKS).
 
 ## Next Step
-- Bước 5: Google OAuth (login/callback, 501 khi chưa cấu hình).
+- Bước 6: hoàn thiện docs (DEPLOYMENT/SECURITY/DATABASE_SCHEMA) và rà contract.
 - Replace dev RSA key pair with stable keys/JWKS.
 - Add Admin HR listing in Job Service (needs projection data such as job_count).
 - Prepare API Gateway/observability before more services.
