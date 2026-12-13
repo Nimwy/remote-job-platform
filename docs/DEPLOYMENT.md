@@ -222,7 +222,22 @@ Cron gợi ý (02:00 hằng ngày):
 
 Script dump `auth_service` + `job_service`, gzip, kiểm tra file hợp lệ, xoá bản cũ hơn `RETENTION_DAYS`.
 
-### 11.5 Checklist trước khi mở production
+### 11.5 Observability (tùy chọn)
+
+Profile `observability` thêm Prometheus + Grafana, chỉ bind `127.0.0.1`:
+
+```bash
+# .env.production cần GRAFANA_ADMIN_PASSWORD
+docker compose -f docker-compose.prod.yml --env-file .env.production \
+  --profile observability up -d
+```
+
+- Prometheus: `127.0.0.1:9090`, retention 30 ngày (`promdata` volume).
+- Grafana: `127.0.0.1:3001`, dashboard `rjp-overview` được provision tự động.
+- Xem từ xa: SSH tunnel, ví dụ `ssh -L 3001:127.0.0.1:3001 user@server`.
+- Chi tiết metric, PromQL, alert: `docs/OBSERVABILITY.md`.
+
+### 11.6 Checklist trước khi mở production
 
 - [ ] `APP_ENV=production` (bật `ProductionGuard`)
 - [ ] `AUTH_COOKIE_SECURE=true`, `VISITOR_COOKIE_SECURE=true`, `HSTS_ENABLED=true`

@@ -16,6 +16,8 @@ import com.remotejobplatform.jobservice.repository.JobRepository;
 import com.remotejobplatform.jobservice.repository.JobSpecifications;
 import com.remotejobplatform.jobservice.repository.JobViewRepository;
 
+import io.micrometer.core.instrument.MeterRegistry;
+
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 
@@ -27,16 +29,19 @@ public class JobDetailService {
     private final JobRepository jobRepository;
     private final JobViewRepository jobViewRepository;
     private final JobMapper jobMapper;
+    private final MeterRegistry meterRegistry;
 
     @PersistenceContext
     private EntityManager entityManager;
 
     public JobDetailService(JobRepository jobRepository,
                             JobViewRepository jobViewRepository,
-                            JobMapper jobMapper) {
+                            JobMapper jobMapper,
+                            MeterRegistry meterRegistry) {
         this.jobRepository = jobRepository;
         this.jobViewRepository = jobViewRepository;
         this.jobMapper = jobMapper;
+        this.meterRegistry = meterRegistry;
     }
 
     @Transactional
@@ -55,6 +60,9 @@ public class JobDetailService {
         if (inserted > 0 || updated > 0) {
             jobRepository.incrementViews(jobId);
             entityManager.refresh(job);
+            meterRegistry.counter("job.views", "result", "counted").increment();
+        } else {
+            meterRegistry.counter("job.views", "result", "deduplicated").increment();
         }
 
         return jobMapper.toDetail(job);

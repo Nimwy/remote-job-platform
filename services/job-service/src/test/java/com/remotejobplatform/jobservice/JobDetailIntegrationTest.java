@@ -14,6 +14,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
+import io.micrometer.core.instrument.MeterRegistry;
+
 import jakarta.servlet.http.Cookie;
 
 class JobDetailIntegrationTest extends AbstractIntegrationTest {
@@ -24,11 +26,36 @@ class JobDetailIntegrationTest extends AbstractIntegrationTest {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    @Autowired
+    private MeterRegistry meterRegistry;
+
     @BeforeEach
     void setUp() {
         JobTestData data = new JobTestData(jdbcTemplate);
         data.clean();
         data.seed();
+    }
+
+    @Test
+    void recordsViewMetrics() throws Exception {
+        double countedBefore = meterRegistry.counter("job.views", "result", "counted").count();
+        double deduplicatedBefore =
+                meterRegistry.counter("job.views", "result", "deduplicated").count();
+
+        Long jobId = jobId("react-developer");
+
+        MvcResult first = mockMvc.perform(get("/api/jobs/{jobId}", jobId))
+                .andExpect(status().isOk())
+                .andReturn();
+        Cookie visitor = visitorCookie(first);
+
+        mockMvc.perform(get("/api/jobs/{jobId}", jobId).cookie(visitor))
+                .andExpect(status().isOk());
+
+        assertThat(meterRegistry.counter("job.views", "result", "counted").count())
+                .isEqualTo(countedBefore + 1);
+        assertThat(meterRegistry.counter("job.views", "result", "deduplicated").count())
+                .isEqualTo(deduplicatedBefore + 1);
     }
 
     @Test

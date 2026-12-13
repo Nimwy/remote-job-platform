@@ -17,6 +17,8 @@ import com.remotejobplatform.authservice.exception.ApiException;
 import com.remotejobplatform.authservice.repository.UserRepository;
 import com.remotejobplatform.authservice.security.JwtService;
 
+import io.micrometer.core.instrument.MeterRegistry;
+
 @Service
 public class AuthService {
 
@@ -24,19 +26,33 @@ public class AuthService {
     private final JwtService jwtService;
     private final RefreshTokenService refreshTokenService;
     private final PasswordEncoder passwordEncoder;
+    private final MeterRegistry meterRegistry;
 
     public AuthService(UserRepository userRepository,
                        JwtService jwtService,
                        RefreshTokenService refreshTokenService,
-                       PasswordEncoder passwordEncoder) {
+                       PasswordEncoder passwordEncoder,
+                       MeterRegistry meterRegistry) {
         this.userRepository = userRepository;
         this.jwtService = jwtService;
         this.refreshTokenService = refreshTokenService;
         this.passwordEncoder = passwordEncoder;
+        this.meterRegistry = meterRegistry;
     }
 
     @Transactional
     public UserResponse register(RegisterRequest request) {
+        try {
+            UserResponse response = doRegister(request);
+            meterRegistry.counter("auth.register", "outcome", "success").increment();
+            return response;
+        } catch (ApiException ex) {
+            meterRegistry.counter("auth.register", "outcome", "rejected").increment();
+            throw ex;
+        }
+    }
+
+    private UserResponse doRegister(RegisterRequest request) {
         String email = request.email().trim().toLowerCase(Locale.ROOT);
 
         if (userRepository.existsByEmail(email)) {
@@ -63,6 +79,25 @@ public class AuthService {
 
     @Transactional
     public LoginResult login(LoginRequest request) {
+        try {
+            LoginResult result = authenticate(request);
+            meterRegistry.counter("auth.login", "outcome", "success").increment();
+            return result;
+        } catch (ApiException ex) {
+            meterRegistry.counter("auth.login", "outcome", loginOutcome(ex.getCode())).increment();
+            throw ex;
+        }
+    }
+
+    private static String loginOutcome(String code) {
+        return switch (code) {
+            case "auth.user_blocked" -> "blocked";
+            case "auth.invalid_credentials" -> "invalid_credentials";
+            default -> "error";
+        };
+    }
+
+    private LoginResult authenticate(LoginRequest request) {
         String email = request.email().trim().toLowerCase(Locale.ROOT);
 
         User user = userRepository.findByEmail(email)

@@ -270,3 +270,13 @@
 - `InternalHrProfileController` so sánh token constant-time, token rỗng luôn từ chối.
 - Tắt `include-message`/`include-stacktrace` của Spring để không lộ chi tiết lỗi mặc định.
 - CSP cho frontend hoãn lại: cần nonce/hash cho inline script của Next.js.
+
+## D-035 — Metrics + Prometheus/Grafana, chưa tracing
+- Dùng Micrometer Prometheus registry (Actuator) thay vì agent riêng; metric có nhãn `application`.
+- Prometheus/Grafana là compose profile `observability`, chỉ bind `127.0.0.1`, không qua Nginx;
+  môi trường dev/test mặc định không chạy để giữ stack nhẹ.
+- Metric nghiệp vụ: `auth_login_total`, `auth_register_total`, `job_projection_sync_total`,
+  `job_views_total`. Không dùng email/user id làm label (cardinality + PII).
+- Alert rules nằm trong Prometheus; chưa thêm Alertmanager — trạng thái alert xem trên Prometheus/Grafana.
+- Distributed tracing (OpenTelemetry → Tempo/Jaeger) tách bước riêng: cần collector và lan truyền
+  context qua HTTP client; hiện đã có `X-Request-Id` để correlate log.

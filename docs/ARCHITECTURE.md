@@ -102,12 +102,13 @@ Không tạo lớp rỗng: chỉ tách khi có trách nhiệm thực.
 | Flyway | có |
 | Docker Compose (dev) | có |
 | GitHub Actions CI | có |
-| Nginx reverse proxy | chưa |
+| Nginx reverse proxy | có (gateway :8000, TLS ở production) |
 | API Gateway | chưa (Nginx đủ cho 2 service) |
 | Service discovery | chưa (URL tĩnh qua env) |
 | Redis | chưa (rate limit in-memory) |
 | RabbitMQ | chưa (projection dùng REST + outbox) |
-| Observability (metrics/tracing) | chưa |
+| Metrics + dashboards (Prometheus/Grafana) | có (profile `observability`) |
+| Distributed tracing | chưa (có `X-Request-Id`) |
 | Frontend Next.js (public slice) | có |
 
 Nguyên tắc: chỉ thêm khi có lý do vận hành/nghiệp vụ rõ ràng.

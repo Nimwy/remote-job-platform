@@ -68,6 +68,7 @@ Test tích hợp dùng Testcontainers nên cần Docker đang chạy.
 - [`docs/DECISIONS.md`](docs/DECISIONS.md) — quyết định kiến trúc
 - [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) — chạy local bằng Docker
 - [`docs/TESTING.md`](docs/TESTING.md) — test layers, CI, cách đọc kết quả
+- [`docs/OBSERVABILITY.md`](docs/OBSERVABILITY.md) — metrics, Prometheus/Grafana, alert
 - [`docs/PROJECT_STATE.md`](docs/PROJECT_STATE.md) — trạng thái hiện tại
 - [`docs/DATABASE_SCHEMA.md`](docs/DATABASE_SCHEMA.md) — bảng, constraint, index
 - [`docs/PROJECT_MAP.md`](docs/PROJECT_MAP.md) — bản đồ mã nguồn

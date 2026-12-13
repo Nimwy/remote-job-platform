@@ -23,6 +23,8 @@ import com.remotejobplatform.jobservice.exception.ApiException;
 import com.remotejobplatform.jobservice.exception.InvalidRequestException;
 import com.remotejobplatform.jobservice.repository.HrProfileRepository;
 
+import io.micrometer.core.instrument.MeterRegistry;
+
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 
@@ -33,12 +35,14 @@ public class HrProfileSyncService {
             Set.of("zalo", "telegram", "linkedin", "phone", "email");
 
     private final HrProfileRepository hrProfileRepository;
+    private final MeterRegistry meterRegistry;
 
     @PersistenceContext
     private EntityManager entityManager;
 
-    public HrProfileSyncService(HrProfileRepository hrProfileRepository) {
+    public HrProfileSyncService(HrProfileRepository hrProfileRepository, MeterRegistry meterRegistry) {
         this.hrProfileRepository = hrProfileRepository;
+        this.meterRegistry = meterRegistry;
     }
 
     @Transactional
@@ -63,6 +67,7 @@ public class HrProfileSyncService {
             } catch (DataIntegrityViolationException ex) {
                 throw new ApiException(409, "projection.concurrent_update", "Đồng bộ đồng thời, vui lòng thử lại");
             }
+            meterRegistry.counter("job.projection.sync", "result", "APPLIED").increment();
             return new HrProfileSyncResponse(hrUserId, profileVersion, "APPLIED");
         }
 
@@ -72,12 +77,14 @@ public class HrProfileSyncService {
         }
         if (profileVersion == currentVersion) {
             if (samePayload(profile, companyName, accountStatus, contacts)) {
+                meterRegistry.counter("job.projection.sync", "result", "NO_OP").increment();
                 return new HrProfileSyncResponse(hrUserId, currentVersion, "NO_OP");
             }
             throw new ApiException(409, "projection.version_conflict", "Cùng version nhưng payload khác");
         }
 
         apply(profile, profileVersion, companyName, accountStatus, contacts);
+        meterRegistry.counter("job.projection.sync", "result", "APPLIED").increment();
         return new HrProfileSyncResponse(hrUserId, profileVersion, "APPLIED");
     }
 

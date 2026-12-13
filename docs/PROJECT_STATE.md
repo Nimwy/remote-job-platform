@@ -57,6 +57,8 @@ Job Service read/sync + Auth Service register/login/refresh/admin/projection out
 - Playwright UI e2e (9 tests) with CI job `frontend-ui`
 - HTTP hardening: explicit CORS, API CSP, 1 MB body limit (413), constant-time internal token,
   no default error details
+- Observability: Micrometer Prometheus metrics, business counters, Prometheus + Grafana compose
+  profile, provisioned dashboard and alert rules
 - Auth Service rate limiting for login/register/refresh/change-password
 - `POST /api/auth/change-password` with session revocation
 - `infrastructure/docker-compose.yml`: PostgreSQL + auth-service + job-service with healthchecks
@@ -74,7 +76,7 @@ Microservices, Monorepo. Auth Service owns users/sessions/contacts; Job Service 
 ## Next Step
 - i18n (next-intl) with locale routing — separate refactor.
 - Admin `job_count` (cross-service) if needed.
-- Optional: Prometheus/Grafana, distributed rate limiting.
+- Optional: distributed rate limiting (Redis); OpenTelemetry tracing.
 - Frontend CSP with nonce/hash for inline scripts.
 - Add Admin HR listing in Job Service (needs projection data such as job_count).
 - Prepare API Gateway/observability before more services.
@@ -83,4 +85,4 @@ Microservices, Monorepo. Auth Service owns users/sessions/contacts; Job Service 
 - Admin `job_count` (cross-service)
 - Password reset via email (out of MVP scope)
 - Distributed rate limiting (Redis) when scaling
-- Prometheus/Grafana and distributed tracing
+- Distributed tracing (OpenTelemetry → Tempo/Jaeger)

@@ -14,6 +14,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
+import io.micrometer.core.instrument.MeterRegistry;
+
 import jakarta.servlet.http.Cookie;
 
 class AuthLoginIntegrationTest extends AbstractAuthIntegrationTest {
@@ -23,6 +25,9 @@ class AuthLoginIntegrationTest extends AbstractAuthIntegrationTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private MeterRegistry meterRegistry;
 
     @BeforeEach
     void setUp() {
@@ -67,6 +72,28 @@ class AuthLoginIntegrationTest extends AbstractAuthIntegrationTest {
                         .content(loginBody("missing@example.com", "secret123")))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.error.code").value("auth.invalid_credentials"));
+    }
+
+    @Test
+    void recordsLoginOutcomeMetrics() throws Exception {
+        register("metrics@example.com");
+
+        double successBefore = meterRegistry.counter("auth.login", "outcome", "success").count();
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginBody("metrics@example.com", "secret123")))
+                .andExpect(status().isOk());
+        assertThat(meterRegistry.counter("auth.login", "outcome", "success").count())
+                .isEqualTo(successBefore + 1);
+
+        double failureBefore =
+                meterRegistry.counter("auth.login", "outcome", "invalid_credentials").count();
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginBody("metrics@example.com", "wrong-password")))
+                .andExpect(status().isUnauthorized());
+        assertThat(meterRegistry.counter("auth.login", "outcome", "invalid_credentials").count())
+                .isEqualTo(failureBefore + 1);
     }
 
     @Test

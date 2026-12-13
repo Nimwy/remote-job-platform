@@ -13,6 +13,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
+import io.micrometer.core.instrument.MeterRegistry;
+
 class HrProfileSyncIntegrationTest extends AbstractIntegrationTest {
 
     private static final String TOKEN = "test-internal-token";
@@ -22,6 +24,9 @@ class HrProfileSyncIntegrationTest extends AbstractIntegrationTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private MeterRegistry meterRegistry;
 
     @BeforeEach
     void setUp() {
@@ -46,6 +51,9 @@ class HrProfileSyncIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void insertsProjectionWithContacts() throws Exception {
+        double appliedBefore =
+                meterRegistry.counter("job.projection.sync", "result", "APPLIED").count();
+
         putSnapshot(2001, snapshot(1, "Corp", "ACTIVE", "email", "hr@example.com"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.hr_user_id").value(2001))
@@ -54,6 +62,8 @@ class HrProfileSyncIntegrationTest extends AbstractIntegrationTest {
 
         assertThat(count("SELECT count(*) FROM hr_profiles WHERE hr_user_id = 2001")).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM hr_profile_contacts WHERE hr_user_id = 2001")).isEqualTo(1);
+        assertThat(meterRegistry.counter("job.projection.sync", "result", "APPLIED").count())
+                .isEqualTo(appliedBefore + 1);
     }
 
     @Test
