@@ -241,3 +241,13 @@
 - Certbot container renew mỗi 12h; cert lưu volume `letsencrypt`.
 - `scripts/backup.sh` dump 2 DB, gzip, kiểm tra hợp lệ, retention mặc định 7 ngày.
 - Workflow không SSH vào server; bước deploy trên server là thủ công có chủ đích (an toàn, dễ kiểm soát).
+
+## D-032 — SEO + slug URL cho job public
+- URL chuẩn `/jobs/{slug}-{id}`; id lấy từ đoạn số cuối, nên `/jobs/{id}` cũ vẫn hoạt động (hiện banner gợi ý URL chuẩn).
+- Canonical, OpenGraph, Twitter metadata theo từng job; `metadataBase` = `SITE_URL`.
+- JSON-LD: `WebSite` (layout), `ItemList` (trang chủ), `JobPosting` + `BreadcrumbList` (chi tiết).
+  `JobPosting` dùng `jobLocationType: TELECOMMUTE`, `applicantLocationRequirements` từ `location`, `baseSalary` khi có lương.
+- `sitemap.xml` sinh động từ API (tối đa 100 job, revalidate 1h), lỗi API thì trả sitemap tĩnh.
+- `robots.txt` chặn `/hr`, `/admin`, `/login`, `/register`, `/api/`.
+- i18n (`next-intl`) **chưa làm** trong bước này: cần chuyển toàn bộ route sang `/[locale]` + dịch ~30 màn hình,
+  tách thành bước riêng để không trộn refactor routing với SEO.

@@ -1,4 +1,5 @@
 import { FilterBar } from "@/components/FilterBar";
+import { JobListJsonLd } from "@/components/seo/JobListJsonLd";
 import { JobCard } from "@/components/JobCard";
 import { Pagination } from "@/components/Pagination";
 import { ApiError, getCategories, getTags, searchJobs } from "@/lib/api";
@@ -99,6 +100,7 @@ export default async function HomePage({
             ))}
           </div>
           <Pagination page={jobs.page} totalPages={jobs.total_pages} searchParams={params} />
+          <JobListJsonLd jobs={jobs.items} />
         </>
       ) : null}
     </div>

@@ -12,6 +12,7 @@ import {
   unhideJob,
 } from "@/lib/api";
 import { formatDate } from "@/lib/format";
+import { jobPath } from "@/lib/jobUrl";
 import type { AdminJob } from "@/types/api";
 
 const STATUS_STYLES: Record<string, string> = {
@@ -70,7 +71,7 @@ export function AdminJobsTable({ jobs }: { jobs: AdminJob[] }) {
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <a
-                    href={`/jobs/${job.id}`}
+                    href={jobPath(job)}
                     className="font-medium text-slate-900 hover:text-blue-700"
                   >
                     {job.title}

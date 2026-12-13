@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { formatDate, formatSalary, jobTypeLabel } from "@/lib/format";
+import { jobPath } from "@/lib/jobUrl";
 import type { JobListItem } from "@/types/api";
 
 export function JobCard({ job }: { job: JobListItem }) {
@@ -9,7 +10,7 @@ export function JobCard({ job }: { job: JobListItem }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold text-slate-900">
-            <Link href={`/jobs/${job.id}`} className="hover:text-blue-700">
+            <Link href={jobPath(job)} className="hover:text-blue-700">
               {job.title}
             </Link>
           </h2>

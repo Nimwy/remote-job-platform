@@ -1,33 +1,57 @@
 import Link from "next/link";
 import type { Metadata } from "next";
+import { notFound } from "next/navigation";
 
+import { JobPostingJsonLd } from "@/components/seo/JobPostingJsonLd";
+import { JobBreadcrumbJsonLd } from "@/components/seo/JobListJsonLd";
 import { contactHref, contactLabel, formatDate, formatSalary, jobTypeLabel } from "@/lib/format";
 import { ApiError, getJob } from "@/lib/api";
+import { jobCanonicalPath, parseJobId } from "@/lib/jobUrl";
+import { absoluteUrl } from "@/lib/site";
 import type { JobDetail } from "@/types/api";
 
-export async function generateMetadata({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}): Promise<Metadata> {
-  const { id } = await params;
+type Params = Promise<{ slugId: string }>;
+
+export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
+  const { slugId } = await params;
+  const id = parseJobId(slugId);
+  if (id === null) {
+    return { title: "Không tìm thấy việc làm" };
+  }
+
   try {
     const job = await getJob(id);
+    const canonical = jobCanonicalPath(job);
+    const description = job.description.replace(/\s+/g, " ").slice(0, 160);
+
     return {
       title: `${job.title} — ${job.company_name}`,
-      description: job.description.slice(0, 160),
+      description,
+      alternates: { canonical },
+      openGraph: {
+        type: "website",
+        url: absoluteUrl(canonical),
+        title: `${job.title} — ${job.company_name}`,
+        description,
+        siteName: "Remote Job Platform",
+      },
+      twitter: {
+        card: "summary",
+        title: `${job.title} — ${job.company_name}`,
+        description,
+      },
     };
   } catch {
     return { title: "Không tìm thấy việc làm" };
   }
 }
 
-export default async function JobDetailPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
-  const { id } = await params;
+export default async function JobDetailPage({ params }: { params: Params }) {
+  const { slugId } = await params;
+  const id = parseJobId(slugId);
+  if (id === null) {
+    notFound();
+  }
 
   let job: JobDetail | null = null;
   let error: { code: string; message: string } | null = null;
@@ -58,8 +82,21 @@ export default async function JobDetailPage({
     );
   }
 
+  const canonical = jobCanonicalPath(job);
+  const isLegacyUrl = slugId !== `${job.slug}-${job.id}`;
+
   return (
     <article className="space-y-6">
+      {isLegacyUrl ? (
+        <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+          URL cũ dạng <code>/jobs/&lt;id&gt;</code> vẫn dùng được; URL chuẩn là{" "}
+          <Link href={canonical} className="font-medium underline">
+            {canonical}
+          </Link>
+          .
+        </p>
+      ) : null}
+
       <Link href="/" className="text-sm text-blue-700 hover:underline">
         ← Về danh sách việc làm
       </Link>
@@ -154,6 +191,9 @@ export default async function JobDetailPage({
           {job.views} lượt xem · Nền tảng không nhận CV, vui lòng liên hệ trực tiếp HR.
         </p>
       </section>
+
+      <JobPostingJsonLd job={job} />
+      <JobBreadcrumbJsonLd job={job} />
     </article>
   );
 }

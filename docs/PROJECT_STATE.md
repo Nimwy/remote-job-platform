@@ -52,6 +52,8 @@ Job Service read/sync + Auth Service register/login/refresh/admin/projection out
 - Stable JWT key provider (env-based), verified token survives auth-service restart
 - Production compose with GHCR images, Nginx TLS template, certbot renewal
 - `deploy.yml` publishing images; `scripts/backup.sh` for both databases
+- Frontend SEO: slug URLs `/jobs/{slug}-{id}`, canonical/OpenGraph, JSON-LD (WebSite, ItemList,
+  JobPosting, BreadcrumbList), dynamic `sitemap.xml` and `robots.txt`
 - Auth Service rate limiting for login/register/refresh/change-password
 - `POST /api/auth/change-password` with session revocation
 - `infrastructure/docker-compose.yml`: PostgreSQL + auth-service + job-service with healthchecks
@@ -68,7 +70,7 @@ Microservices, Monorepo. Auth Service owns users/sessions/contacts; Job Service 
 
 ## Next Step
 - Playwright e2e for the frontend.
-- i18n (next-intl) and SEO (JSON-LD, slug URLs).
+- i18n (next-intl) with locale routing — separate refactor.
 - Admin `job_count` (cross-service) if needed.
 - Add Admin HR listing in Job Service (needs projection data such as job_count).
 - Prepare API Gateway/observability before more services.

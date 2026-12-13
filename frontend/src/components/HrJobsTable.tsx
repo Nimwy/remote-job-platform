@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { ApiError, closeHrJob, deleteHrJob, submitHrJob } from "@/lib/api";
+import { jobPath } from "@/lib/jobUrl";
 import type { HrJob } from "@/types/api";
 
 const STATUS_STYLES: Record<string, string> = {
@@ -79,7 +80,7 @@ export function HrJobsTable({ jobs }: { jobs: HrJob[] }) {
               return (
                 <tr key={job.id} className="align-top">
                   <td className="px-4 py-3">
-                    <a href={`/jobs/${job.id}`} className="font-medium text-slate-900 hover:text-blue-700">
+                    <a href={jobPath(job)} className="font-medium text-slate-900 hover:text-blue-700">
                       {job.title}
                     </a>
                     <p className="mt-1 text-xs text-slate-500">

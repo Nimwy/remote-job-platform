@@ -1,19 +1,30 @@
 import type { Metadata } from "next";
 
 import { LogoutButton } from "@/components/LogoutButton";
+import { WebsiteJsonLd } from "@/components/seo/WebsiteJsonLd";
 import { currentUser } from "@/lib/auth";
+import { SITE_DESCRIPTION, SITE_NAME, SITE_URL } from "@/lib/site";
 
 import "./globals.css";
 
-const siteName = process.env.NEXT_PUBLIC_SITE_NAME ?? "Remote Job Platform";
+const siteName = SITE_NAME;
 
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
   title: {
     default: `${siteName} — Việc làm IT remote`,
     template: `%s | ${siteName}`,
   },
-  description:
-    "Tìm việc làm IT remote cho thị trường Việt Nam: lọc theo danh mục, tag, loại hình, lương và múi giờ.",
+  description: SITE_DESCRIPTION,
+  alternates: { canonical: "/" },
+  openGraph: {
+    type: "website",
+    siteName,
+    url: SITE_URL,
+    title: `${siteName} — Việc làm IT remote`,
+    description: SITE_DESCRIPTION,
+  },
+  robots: { index: true, follow: true },
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
@@ -22,6 +33,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang="vi">
       <body className="min-h-screen antialiased">
+        <WebsiteJsonLd />
         <header className="border-b border-slate-200 bg-white">
           <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-4">
             <a href="/" className="text-lg font-semibold text-slate-900">

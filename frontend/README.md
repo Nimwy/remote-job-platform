@@ -65,7 +65,7 @@ src/
 | Route | Mô tả |
 |---|---|
 | `/` | danh sách job public |
-| `/jobs/[id]` | chi tiết job |
+| `/jobs/[slug]-[id]` | chi tiết job (URL cũ `/jobs/[id]` vẫn chạy) |
 | `/login`, `/register` | đăng nhập / đăng ký HR |
 | `/hr` | dashboard HR: thống kê + danh sách tin |
 | `/hr/jobs/new` | tạo tin (nháp) |
@@ -82,10 +82,17 @@ src/
 - Trình duyệt dùng `/api/...` qua rewrite; `next.config.ts` route `/api/auth/**` và
   `/api/admin/users/**` sang auth-service, còn lại sang job-service.
 
+## SEO
+
+- URL chuẩn `/jobs/{slug}-{id}`; `/jobs/{id}` vẫn resolve và hiện gợi ý URL chuẩn.
+- `metadataBase`, canonical, OpenGraph, Twitter lấy từ `SITE_URL`.
+- JSON-LD: `WebSite` (layout), `ItemList` (trang chủ), `JobPosting` + `BreadcrumbList` (chi tiết).
+- `/sitemap.xml` sinh từ API (revalidate 1h); `/robots.txt` chặn khu vực HR/Admin/API.
+
 ## Slice tiếp theo
 
 - Playwright e2e cho luồng chính (login → tạo tin → duyệt → public → khoá HR).
-- i18n `next-intl`, SEO JSON-LD, slug URL (`/jobs/{slug}-{id}`).
+- i18n `next-intl` (cần locale routing `/[locale]`).
 - TanStack Query + React Hook Form + Zod khi form/cache phức tạp hơn.
 
 ## Docker (production)
