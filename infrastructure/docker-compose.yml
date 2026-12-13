@@ -69,5 +69,24 @@ services:
       retries: 12
       start_period: 30s
 
+  gateway:
+    image: nginx:1.27-alpine
+    container_name: rjp-gateway
+    ports:
+      - "${GATEWAY_PORT:-8000}:80"
+    volumes:
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+    depends_on:
+      auth-service:
+        condition: service_healthy
+      job-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/healthz >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 10s
+
 volumes:
   pgdata:

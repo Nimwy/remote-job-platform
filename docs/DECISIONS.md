@@ -199,3 +199,14 @@
   Nhờ vậy cookie HttpOnly same-origin, không cần CORS ở dev, CSRF origin check thấy `localhost:3000`.
 - Không dùng TanStack Query/RHF/Zod ở slice 1 vì chưa có form/client mutation; thêm khi làm auth/HR.
 - CI thêm job `Frontend` (`npm ci` + `npm run build`).
+
+## D-027 — Nginx gateway + Actuator + request id
+- Gateway là Nginx (image `nginx:1.27-alpine`) trong compose, route path tĩnh, không Spring Cloud Gateway.
+- Lý do: 2 service + 1 frontend chưa cần discovery động; Nginx đã dùng ở dự án Python, dễ vận hành.
+- `/actuator/**` bị chặn ở gateway; Actuator chỉ phục vụ nội bộ (health/info/metrics).
+- Vì 2 service dùng chung path `/api/admin/*`, gateway tách `/api/admin/users/**` sang auth-service
+  (quản lý HR) và để `/api/admin/jobs|categories|tags/**` ở job-service. Frontend `next.config.ts`
+  rewrite đúng như vậy. Đây là hệ quả trực tiếp của việc tách monolith thành 2 service.
+- Mỗi request có `X-Request-Id` (dùng lại nếu hợp lệ, ngược lại sinh mới), trả về client và log qua MDC.
+- Health check chính vẫn là `/api/health` (kiểm tra DB); Actuator health là phụ.
+- Chưa thêm Prometheus/Grafana/distributed tracing.

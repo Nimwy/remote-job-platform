@@ -10,6 +10,7 @@ const nextConfig: NextConfig = {
   async rewrites() {
     return [
       { source: "/api/auth/:path*", destination: `${authBase}/api/auth/:path*` },
+      { source: "/api/admin/users/:path*", destination: `${authBase}/api/admin/users/:path*` },
       { source: "/api/:path*", destination: `${apiBase}/api/:path*` },
     ];
   },

@@ -43,6 +43,8 @@ Job Service read/sync + Auth Service register/login/refresh/admin/projection out
 - E2E GitHub Actions workflow (manual + nightly)
 - Frontend slice 1: Next.js 16 app with public job list (filters, pagination) and detail page
 - CI job for frontend (`npm ci` + `npm run build`)
+- Nginx gateway in compose routing `/api/auth/**` and `/api/**`, blocking `/actuator`
+- Actuator (health/info/metrics) and `X-Request-Id` correlation with MDC logging
 - Auth Service rate limiting for login/register/refresh/change-password
 - `POST /api/auth/change-password` with session revocation
 - `infrastructure/docker-compose.yml`: PostgreSQL + auth-service + job-service with healthchecks
@@ -60,6 +62,7 @@ Microservices, Monorepo. Auth Service owns users/sessions/contacts; Job Service 
 ## Next Step
 - Frontend slice 2: auth (login/register/Google) and HR area.
 - Replace dev RSA key pair with stable keys/JWKS.
+- Production TLS (Nginx 443 + Certbot).
 - Add Admin HR listing in Job Service (needs projection data such as job_count).
 - Prepare API Gateway/observability before more services.
 

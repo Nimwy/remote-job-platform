@@ -120,3 +120,18 @@ Nguyên tắc: chỉ thêm khi có lý do vận hành/nghiệp vụ rõ ràng.
 - `docs/SECURITY.md` — bảo mật
 - `docs/DEPLOYMENT.md` — chạy local/production
 - `docs/TESTING.md` — test layers và CI
+
+## 10. Gateway và observability (Bước 9)
+
+```text
+Browser ──► Nginx gateway :8000
+              ├── /api/auth/** → auth-service:8081
+              ├── /api/**      → job-service:8080
+              └── /actuator/** → 404 (nội bộ)
+```
+
+- Gateway tĩnh (Nginx), không phải Spring Cloud Gateway; route theo path, không discovery động.
+- `/api/admin/users` thuộc auth-service (quản lý HR); `/api/admin/jobs|categories|tags` thuộc job-service.
+  Nginx dùng prefix riêng cho `/api/admin/users` để không lẫn với admin của job-service.
+- Mỗi request có `X-Request-Id` (gateway sinh hoặc dùng header client), service trả lại và log kèm MDC.
+- Actuator (`/actuator/health|info|metrics`) chỉ dùng nội bộ, không expose qua gateway.

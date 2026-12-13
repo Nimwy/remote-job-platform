@@ -150,3 +150,10 @@ Production cần:
 `X-Internal-Token` là biện pháp phase 1. Khi chạy nhiều service:
 - mTLS giữa auth-service ↔ job-service (hoặc service mesh).
 - Token nội bộ vẫn giữ như lớp phòng thủ thứ hai.
+
+## 20. Actuator và gateway
+
+- Actuator chỉ bind trong mạng nội bộ; gateway trả `404` cho `/actuator/**`.
+- Không expose `/actuator/env`, `/actuator/heapdump`, `/actuator/loggers` ra ngoài.
+- `X-Request-Id` chỉ nhận ký tự an toàn (`[A-Za-z0-9._-]{1,64}`), tránh log injection.
+- Nginx production cần `server_tokens off` và chỉ tin `X-Forwarded-For` do chính Nginx ghi.

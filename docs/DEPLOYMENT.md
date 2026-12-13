@@ -214,3 +214,41 @@ npm run dev        # http://localhost:3000
 - Trình duyệt gọi `/api/...` và Next rewrite sang service → same-origin, cookie hoạt động,
   không cần CORS ở dev.
 - CI có job `Frontend` riêng: `npm ci` + `npm run build`.
+
+## 15. Gateway (Nginx)
+
+`infrastructure/nginx/conf.d/default.conf` + service `gateway` trong compose.
+
+```text
+http://localhost:8000
+  ├── /api/auth/**        → auth-service:8081
+  ├── /api/admin/users/** → auth-service:8081
+  ├── /api/**             → job-service:8080
+  └── /actuator/**        → 404 (chỉ dùng nội bộ)
+```
+
+- Cổng host đổi qua `GATEWAY_PORT` (mặc định 8000).
+- Gateway chờ cả 2 service healthy rồi mới start.
+- `proxy_set_header X-Forwarded-For` + `X-Real-IP`; backend chỉ nên tin
+  `X-Forwarded-For` khi Nginx ghi đè (không nối thêm giá trị client gửi).
+- `X-Request-Id` do Nginx sinh, service dùng lại và trả về client.
+
+Kiểm tra:
+
+```bash
+curl -s http://localhost:8000/api/health            # job-service
+curl -s http://localhost:8000/api/auth/jwks         # auth-service
+curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8000/actuator/health   # 404
+curl -sI http://localhost:8000/api/jobs | grep -i x-request-id
+```
+
+Production: thêm `listen 443 ssl`, cert Certbot, `client_max_body_size` theo nhu cầu thật.
+
+## 16. Observability
+
+- Actuator ở `/actuator` (health, info, metrics) **chỉ trong mạng nội bộ**; gateway chặn `/actuator`.
+- `GET /api/health` vẫn là health check chính (có kiểm tra DB).
+- Mỗi request có `X-Request-Id`: dùng lại nếu client/gateway gửi giá trị hợp lệ
+  (`[A-Za-z0-9._-]{1,64}`), nếu không thì sinh mới; trả lại header và ghi vào MDC.
+- Log pattern: `%5p [%X{requestId:-}]` → trace được request xuyên gateway → service.
+- Chưa có Prometheus/Grafana/tracing phân tán; thêm khi cần.
