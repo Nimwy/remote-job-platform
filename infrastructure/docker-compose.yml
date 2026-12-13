@@ -29,6 +29,8 @@ services:
       DB_PASSWORD: ${POSTGRES_PASSWORD:?missing}
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:?Copy infrastructure/.env.example to infrastructure/.env and set INTERNAL_TOKEN}
       JOB_SERVICE_URL: http://job-service:8080
+      JWT_PRIVATE_KEY: ${JWT_PRIVATE_KEY:-}
+      JWT_KEY_ID: ${JWT_KEY_ID:-dev-1}
       AUTH_COOKIE_SECURE: "false"
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}

@@ -147,108 +147,89 @@ cd services/auth-service && ./mvnw test
 - Không commit `infrastructure/.env`.
 - Rate limiter hiện in-memory theo instance; nhiều instance cần Redis.
 
-## 11. Production (kế hoạch, chưa triển khai)
+## 11. Production
 
-Mô hình đề xuất: **Docker Compose trên VPS + Nginx + Certbot**, dùng cùng compose file với dev nhưng env production.
+Mô hình: image build bởi CI (GHCR) → server pull → `docker compose -f docker-compose.prod.yml up -d`.
 
 ```text
-Internet ──► Nginx :443 (TLS)
-               ├── /api/auth/**  → auth-service :8081
-               ├── /api/**       → job-service  :8080
-               └── /             → frontend (Next.js, chưa triển khai)
+GitHub Actions (deploy.yml) ──► ghcr.io/<owner>/auth-service:<sha|latest>
+                            └─► ghcr.io/<owner>/job-service:<sha|latest>
+
+Server:
+  docker compose -f docker-compose.prod.yml --env-file .env.production up -d
+  ├── db         postgres:16-alpine (volume)
+  ├── auth-service / job-service (image GHCR, không build tại server)
+  ├── frontend   Next.js standalone (image GHCR), nội bộ :3000
+  ├── gateway    nginx 80/443, TLS Let's Encrypt
+  └── certbot    renew mỗi 12h
 ```
 
-Checklist trước khi mở production:
+### 11.1 Chuẩn bị server
+
+```bash
+git clone <repo> /opt/remote-job-platform && cd /opt/remote-job-platform/infrastructure
+cp .env.production.example .env.production
+chmod 600 .env.production
+```
+
+Điền tối thiểu: `REGISTRY`, `TAG`, `DOMAIN`, `POSTGRES_PASSWORD`, `INTERNAL_TOKEN`,
+`JWT_PRIVATE_KEY`, `ADMIN_EMAIL/PASSWORD`, `ALLOWED_ORIGINS`, `FRONTEND_URL`.
+
+Sinh khoá JWT cố định (bắt buộc — nếu để trống auth-service dừng ở `APP_ENV=production`):
+
+```bash
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out jwt.pem
+openssl pkcs8 -topk8 -nocrypt -in jwt.pem -outform DER | base64 -w0
+# dán vào JWT_PRIVATE_KEY, đặt JWT_KEY_ID=prod-1
+```
+
+### 11.2 Lấy certificate lần đầu
+
+```bash
+# 1. DNS domain trỏ về server, port 80 mở
+docker compose -f docker-compose.prod.yml --env-file .env.production up -d db gateway
+# 2. Xin cert (webroot)
+docker compose -f docker-compose.prod.yml --env-file .env.production run --rm certbot   certonly --webroot -w /var/www/certbot -d "$DOMAIN" --email admin@$DOMAIN --agree-tos --no-eff-email
+# 3. Start toàn bộ
+docker compose -f docker-compose.prod.yml --env-file .env.production up -d
+```
+
+`gateway` mount `nginx/prod/default.conf.template`; Nginx image tự `envsubst` `${DOMAIN}`.
+
+### 11.3 Cập nhật phiên bản
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.production pull
+docker compose -f docker-compose.prod.yml --env-file .env.production up -d
+docker image prune -f    # dọn image cũ, không đụng volume
+```
+
+Rollback: đặt `TAG=<sha-cũ>` trong `.env.production` rồi `pull && up -d`.
+
+### 11.4 Backup
+
+```bash
+./infrastructure/scripts/backup.sh          # dùng .env mặc định
+# hoặc trên server:
+ENV_FILE=/opt/remote-job-platform/infrastructure/.env.production BACKUP_DIR=/var/backups/remote-job RETENTION_DAYS=14 COMPOSE_FILE=/opt/remote-job-platform/infrastructure/docker-compose.prod.yml /opt/remote-job-platform/infrastructure/scripts/backup.sh
+```
+
+Cron gợi ý (02:00 hằng ngày):
+
+```cron
+0 2 * * * cd /opt/remote-job-platform/infrastructure && ./scripts/backup.sh >> /var/log/rjp-backup.log 2>&1
+```
+
+Script dump `auth_service` + `job_service`, gzip, kiểm tra file hợp lệ, xoá bản cũ hơn `RETENTION_DAYS`.
+
+### 11.5 Checklist trước khi mở production
 
 - [ ] `APP_ENV=production` (bật `ProductionGuard`)
 - [ ] `AUTH_COOKIE_SECURE=true`, `VISITOR_COOKIE_SECURE=true`, `HSTS_ENABLED=true`
-- [ ] `INTERNAL_TOKEN` ≥ 32 ký tự, sinh bằng `openssl rand -hex 32`
-- [ ] `POSTGRES_PASSWORD` mạnh, không dùng giá trị mẫu
-- [ ] RSA key cố định (mount file/secret) — **không** dùng key sinh lúc startup
-- [ ] `ALLOWED_ORIGINS` đúng domain frontend (không dùng `*`)
-- [ ] `ADMIN_PASSWORD` mạnh (nếu seed Admin) và đổi sau lần đăng nhập đầu
-- [ ] Google OAuth redirect URI trỏ domain thật
-- [ ] Backup PostgreSQL định kỳ + đã thử restore
-- [ ] Log không chứa token/cookie/password
-
-Gợi ý Nginx:
-
-```nginx
-location /api/auth/ { proxy_pass http://127.0.0.1:8081; }
-location /api/      { proxy_pass http://127.0.0.1:8080; }
-```
-
-> Khi đặt sau Nginx, chỉ bật `app.rate-limit.trust-forwarded-header=true`
-> nếu Nginx được cấu hình ghi đè `X-Forwarded-For` (không nối thêm giá trị client gửi).
-
-## 12. Vận hành
-
-- Log: `docker compose logs -f <service>`; production nên gắn driver log + rotate.
-- Health: `GET /api/health` của từng service (có kiểm tra DB).
-- Migration: chạy tự động khi khởi động; migration mới phải tương thích ngược (rolling restart).
-- Rollback: giữ image tag trước đó, `docker compose up -d` với tag cũ; DB rollback cần migration down có kiểm soát.
-
-## 13. Kiểm thử end-to-end
-
-Sau khi stack healthy và `.env` có `ADMIN_EMAIL`/`ADMIN_PASSWORD`:
-
-```bash
-cd ~/projects/remote-job-platform
-set -a && . infrastructure/.env && set +a
-./scripts/e2e-smoke.sh
-```
-
-Script đi qua toàn bộ luồng: duyệt HR → tạo/duyệt job → public → view dedup → khoá/mở HR → ẩn/hiện job.
-Kết thúc bằng `E2E PASS`. Chi tiết kịch bản: `docs/TESTING.md` mục 11.
-
-## 14. Frontend (dev)
-
-```bash
-cd ~/projects/remote-job-platform/frontend
-cp .env.example .env.local
-npm install
-npm run dev        # http://localhost:3000
-```
-
-- `API_INTERNAL_URL` (mặc định `http://localhost:8080`) dùng cho SSR fetch.
-- Trình duyệt gọi `/api/...` và Next rewrite sang service → same-origin, cookie hoạt động,
-  không cần CORS ở dev.
-- CI có job `Frontend` riêng: `npm ci` + `npm run build`.
-
-## 15. Gateway (Nginx)
-
-`infrastructure/nginx/conf.d/default.conf` + service `gateway` trong compose.
-
-```text
-http://localhost:8000
-  ├── /api/auth/**        → auth-service:8081
-  ├── /api/admin/users/** → auth-service:8081
-  ├── /api/**             → job-service:8080
-  └── /actuator/**        → 404 (chỉ dùng nội bộ)
-```
-
-- Cổng host đổi qua `GATEWAY_PORT` (mặc định 8000).
-- Gateway chờ cả 2 service healthy rồi mới start.
-- `proxy_set_header X-Forwarded-For` + `X-Real-IP`; backend chỉ nên tin
-  `X-Forwarded-For` khi Nginx ghi đè (không nối thêm giá trị client gửi).
-- `X-Request-Id` do Nginx sinh, service dùng lại và trả về client.
-
-Kiểm tra:
-
-```bash
-curl -s http://localhost:8000/api/health            # job-service
-curl -s http://localhost:8000/api/auth/jwks         # auth-service
-curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8000/actuator/health   # 404
-curl -sI http://localhost:8000/api/jobs | grep -i x-request-id
-```
-
-Production: thêm `listen 443 ssl`, cert Certbot, `client_max_body_size` theo nhu cầu thật.
-
-## 16. Observability
-
-- Actuator ở `/actuator` (health, info, metrics) **chỉ trong mạng nội bộ**; gateway chặn `/actuator`.
-- `GET /api/health` vẫn là health check chính (có kiểm tra DB).
-- Mỗi request có `X-Request-Id`: dùng lại nếu client/gateway gửi giá trị hợp lệ
-  (`[A-Za-z0-9._-]{1,64}`), nếu không thì sinh mới; trả lại header và ghi vào MDC.
-- Log pattern: `%5p [%X{requestId:-}]` → trace được request xuyên gateway → service.
-- Chưa có Prometheus/Grafana/tracing phân tán; thêm khi cần.
+- [ ] `JWT_PRIVATE_KEY` cố định, `JWT_KEY_ID` ổn định
+- [ ] `INTERNAL_TOKEN` ≥ 32 ký tự, khác mọi secret khác
+- [ ] `ALLOWED_ORIGINS` đúng domain frontend (không `*`)
+- [ ] Không mở port 8080/8081/5432 ra Internet (chỉ 80/443)
+- [ ] Backup đã chạy thử và restore đã được kiểm tra
+- [ ] `/actuator/**` trả 404 qua gateway
+- [ ] `frontend` image chạy được (`GET /` trả 200), SSR gọi đúng `API_INTERNAL_URL`/`AUTH_INTERNAL_URL`

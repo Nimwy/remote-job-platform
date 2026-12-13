@@ -1,0 +1,12 @@
+node_modules/
+.next/
+out/
+.git/
+*.log
+.env
+.env.*
+!.env.example
+Dockerfile
+.dockerignore
+test-results/
+playwright-report/

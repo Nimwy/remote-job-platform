@@ -1,9 +1,5 @@
 package com.remotejobplatform.authservice.security;
 
-import java.security.KeyPair;
-import java.security.KeyPairGenerator;
-import java.security.NoSuchAlgorithmException;
-import java.security.interfaces.RSAPublicKey;
 import java.text.ParseException;
 import java.time.Duration;
 import java.time.Instant;
@@ -20,7 +16,6 @@ import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.crypto.RSASSASigner;
 import com.nimbusds.jose.crypto.RSASSAVerifier;
-import com.nimbusds.jose.util.Base64URL;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import com.remotejobplatform.authservice.entity.User;
@@ -31,26 +26,19 @@ public class JwtService {
 
     private static final String ISSUER = "auth-service";
     private static final String AUDIENCE = "job-service";
-    private static final String KEY_ID = "dev-1";
     private static final Duration ACCESS_TTL = Duration.ofMinutes(15);
 
-    private final KeyPair keyPair;
+    private final JwtKeyProvider keyProvider;
 
-    public JwtService() {
-        try {
-            KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
-            generator.initialize(2048);
-            this.keyPair = generator.generateKeyPair();
-        } catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException("Cannot generate RSA key pair", ex);
-        }
+    public JwtService(JwtKeyProvider keyProvider) {
+        this.keyProvider = keyProvider;
     }
 
     public String issueAccessToken(User user) {
         try {
             Instant now = Instant.now();
             JWSHeader header = new JWSHeader.Builder(JWSAlgorithm.RS256)
-                    .keyID(KEY_ID)
+                    .keyID(keyProvider.keyId())
                     .type(JOSEObjectType.JWT)
                     .build();
 
@@ -65,38 +53,26 @@ public class JwtService {
                     .build();
 
             SignedJWT jwt = new SignedJWT(header, claims);
-            jwt.sign(new RSASSASigner(keyPair.getPrivate()));
+            jwt.sign(new RSASSASigner(keyProvider.key()));
             return jwt.serialize();
         } catch (JOSEException ex) {
             throw new IllegalStateException("Cannot issue access token", ex);
         }
     }
 
-    /**
-     * JWKS công khai để service khác verify access token.
-     * Dev dùng key pair sinh lúc khởi động; production thay bằng key cố định.
-     */
+    /** JWKS công khai để service khác verify access token. */
     public Map<String, Object> jwks() {
-        RSAPublicKey publicKey = (RSAPublicKey) keyPair.getPublic();
-
-        return Map.of("keys", List.of(Map.of(
-                "kty", "RSA",
-                "kid", KEY_ID,
-                "use", "sig",
-                "alg", "RS256",
-                "n", Base64URL.encode(publicKey.getModulus()).toString(),
-                "e", Base64URL.encode(publicKey.getPublicExponent()).toString()
-        )));
+        return keyProvider.jwks();
     }
 
     public JWTClaimsSet parseAccessToken(String token) {
         try {
             SignedJWT jwt = SignedJWT.parse(token);
 
-            if (!KEY_ID.equals(jwt.getHeader().getKeyID())) {
+            if (!keyProvider.keyId().equals(jwt.getHeader().getKeyID())) {
                 throw new ApiException(401, "auth.invalid_token", "Token không hợp lệ");
             }
-            if (!jwt.verify(new RSASSAVerifier((RSAPublicKey) keyPair.getPublic()))) {
+            if (!jwt.verify(new RSASSAVerifier(keyProvider.key().toRSAPublicKey()))) {
                 throw new ApiException(401, "auth.invalid_token", "Token không hợp lệ");
             }
 

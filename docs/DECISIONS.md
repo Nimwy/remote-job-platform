@@ -227,3 +227,17 @@
 - Từ chối tin dùng form inline (nhập lý do) thay vì `window.prompt` để giữ UX và validate.
 - Catalog dùng deactivate/reactivate qua PATCH `is_active` (backend đã hỗ trợ), không hard-delete.
 - Mọi mutation đi qua same-origin `/api/...` để cookie hoạt động, sau đó `router.refresh()`.
+
+## D-030 — Khoá JWT cố định cho production
+- `JwtKeyProvider` nạp `JWT_PRIVATE_KEY` (base64 PKCS#8); public key suy ra.
+- Dev không có key → sinh tạm + cảnh báo; production thiếu key → dừng khởi động.
+- `JWT_KEY_ID` ổn định; khi rotate phải đổi kid để tránh job-service dùng cache key cũ.
+- Đã kiểm chứng: token còn dùng được sau khi restart auth-service khi có key cố định.
+
+## D-031 — Production: GHCR + compose.prod + TLS + backup
+- CI `deploy.yml` build & push image `ghcr.io/<owner>/{auth,job}-service` (sha + latest).
+- Server pull image từ GHCR qua `docker-compose.prod.yml`; không build tại server.
+- Nginx prod template dùng `envsubst` (`${DOMAIN}`), HTTP→HTTPS, HSTS, chỉ mở 80/443.
+- Certbot container renew mỗi 12h; cert lưu volume `letsencrypt`.
+- `scripts/backup.sh` dump 2 DB, gzip, kiểm tra hợp lệ, retention mặc định 7 ngày.
+- Workflow không SSH vào server; bước deploy trên server là thủ công có chủ đích (an toàn, dễ kiểm soát).

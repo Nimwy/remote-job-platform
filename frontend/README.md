@@ -87,3 +87,16 @@ src/
 - Playwright e2e cho luồng chính (login → tạo tin → duyệt → public → khoá HR).
 - i18n `next-intl`, SEO JSON-LD, slug URL (`/jobs/{slug}-{id}`).
 - TanStack Query + React Hook Form + Zod khi form/cache phức tạp hơn.
+
+## Docker (production)
+
+`Dockerfile` dùng Next standalone output (2 stage, image ~333 MB):
+
+```bash
+docker build -t rjp-frontend .
+docker run --rm -p 3100:3000 \
+  -e API_INTERNAL_URL=http://job-service:8080 \
+  -e AUTH_INTERNAL_URL=http://auth-service:8081 rjp-frontend
+```
+
+Trong `docker-compose.prod.yml`, frontend chạy sau Nginx tại `/` và gọi 2 service qua mạng nội bộ.

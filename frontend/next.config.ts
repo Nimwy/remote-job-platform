@@ -4,6 +4,7 @@ const apiBase = process.env.API_INTERNAL_URL ?? "http://localhost:8080";
 const authBase = process.env.AUTH_INTERNAL_URL ?? "http://localhost:8081";
 
 const nextConfig: NextConfig = {
+  output: "standalone",
   // Trình duyệt gọi cùng origin "/api/..." → Next proxy sang service.
   // Nhờ vậy cookie HttpOnly hoạt động mà không cần CORS, và CSRF origin check
   // của backend thấy origin http://localhost:3000 (nằm trong allowlist).

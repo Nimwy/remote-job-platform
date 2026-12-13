@@ -49,6 +49,9 @@ Job Service read/sync + Auth Service register/login/refresh/admin/projection out
   create/edit job form, pending-account notice
 - Frontend slice 3: Admin dashboard, HR approval/blocking, job moderation with reject reason,
   catalog management (create/edit/deactivate/reactivate)
+- Stable JWT key provider (env-based), verified token survives auth-service restart
+- Production compose with GHCR images, Nginx TLS template, certbot renewal
+- `deploy.yml` publishing images; `scripts/backup.sh` for both databases
 - Auth Service rate limiting for login/register/refresh/change-password
 - `POST /api/auth/change-password` with session revocation
 - `infrastructure/docker-compose.yml`: PostgreSQL + auth-service + job-service with healthchecks
@@ -64,15 +67,14 @@ Job Service read/sync + Auth Service register/login/refresh/admin/projection out
 Microservices, Monorepo. Auth Service owns users/sessions/contacts; Job Service owns jobs/catalog plus read-only `hr_profiles`/`hr_profile_contacts` projections. Services communicate via internal REST (projection sync) and JWT (JWKS).
 
 ## Next Step
-- Production readiness: stable RSA keys/JWKS, TLS (Nginx 443 + Certbot), deploy workflow.
 - Playwright e2e for the frontend.
+- i18n (next-intl) and SEO (JSON-LD, slug URLs).
 - Admin `job_count` (cross-service) if needed.
 - Add Admin HR listing in Job Service (needs projection data such as job_count).
 - Prepare API Gateway/observability before more services.
 
 ## Pending
-- Stable RSA keys / JWKS
 - Admin `job_count` (cross-service)
-- Integration/e2e across both services
 - Password reset via email (out of MVP scope)
 - Distributed rate limiting (Redis) when scaling
+- Prometheus/Grafana and distributed tracing

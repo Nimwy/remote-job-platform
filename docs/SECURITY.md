@@ -135,15 +135,15 @@ Hiện chưa cấu hình CORS vì chưa có frontend gọi cross-origin. Khi là
 - Tối thiểu: `default-src 'self'`, `frame-ancestors 'none'`, `object-src 'none'`.
 - Không copy CSP mẫu mà chưa kiểm tra inline script/style của Next.
 
-## 18. Quản lý khoá JWT production
+## 18. Quản lý khoá JWT
 
-Hiện tại (dev): RSA key pair sinh lúc khởi động → restart auth-service làm token cũ invalid.
-
-Production cần:
-- Key pair cố định, nạp từ secret/file, không sinh lại mỗi lần start.
-- `kid` ổn định; hỗ trợ rotate: JWKS trả nhiều key, verify theo `kid` của token.
-- Private key chỉ auth-service giữ; job-service chỉ cần public key/JWKS.
-- Có quy trình rotate: thêm key mới vào JWKS → phát token mới → gỡ key cũ sau TTL access token.
+- Dev: nếu không có `JWT_PRIVATE_KEY`, auth-service sinh key tạm và log cảnh báo; restart sẽ invalidate token.
+- Production: **bắt buộc** `JWT_PRIVATE_KEY` (base64 PKCS#8) — thiếu thì app dừng khởi động.
+- Public key suy ra từ private key; JWKS trả `kid` = `JWT_KEY_ID`.
+- Chỉ auth-service giữ private key; job-service chỉ đọc JWKS (cache 300s).
+- **Rotate key**: đổi `JWT_PRIVATE_KEY` + **đổi `JWT_KEY_ID`**. Nếu giữ nguyên `kid`, job-service có thể
+  còn cache key cũ → verify fail tạm thời. Đổi kid để JWKS trả key mới ngay.
+- Không commit private key; chỉ đặt trong `.env.production` (chmod 600) hoặc secret manager.
 
 ## 19. Kế hoạch mTLS giữa service
 
