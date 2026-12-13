@@ -4,6 +4,7 @@ import {
   ADMIN_EMAIL,
   ADMIN_PASSWORD,
   approveHr,
+  ensureCategory,
   loginApi,
   registerHr,
   uniqueSuffix,
@@ -20,6 +21,7 @@ test.describe("HR flow", () => {
 
     // Chuẩn bị: tạo + duyệt HR qua API (Admin đã seed sẵn).
     await loginApi(request, ADMIN_EMAIL, ADMIN_PASSWORD);
+    await ensureCategory(request);
     const hr = await registerHr(request, hrEmail, hrPassword);
     await approveHr(request, hr.id);
 
