@@ -17,7 +17,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [auth-service, job-service, frontend]
+        include:
+          - service: auth-service
+            context: services/auth-service
+          - service: job-service
+            context: services/job-service
+          - service: frontend
+            context: frontend
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -44,7 +50,7 @@ jobs:
       - name: Build and push
         uses: docker/build-push-action@v6
         with:
-          context: services/${{ matrix.service }}
+          context: ${{ matrix.context }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
