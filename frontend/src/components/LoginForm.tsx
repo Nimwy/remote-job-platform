@@ -38,6 +38,8 @@ export function LoginForm({ next }: { next?: string }) {
       <label className="flex flex-col gap-1 text-sm">
         <span className="text-slate-600">Email</span>
         <input
+          id="email"
+          name="email"
           type="email"
           required
           value={email}
@@ -49,6 +51,8 @@ export function LoginForm({ next }: { next?: string }) {
       <label className="flex flex-col gap-1 text-sm">
         <span className="text-slate-600">Mật khẩu</span>
         <input
+          id="password"
+          name="password"
           type="password"
           required
           value={password}

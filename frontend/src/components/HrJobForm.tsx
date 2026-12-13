@@ -114,6 +114,8 @@ export function HrJobForm({
           <input
             required
             maxLength={200}
+            id="title"
+            name="title"
             value={form.title}
             onChange={(event) => update("title", event.target.value)}
             className="rounded-lg border border-slate-300 px-3 py-2"
@@ -124,6 +126,8 @@ export function HrJobForm({
           <span className="text-slate-600">Danh mục</span>
           <select
             required
+            id="category_id"
+            name="category_id"
             value={form.category_id}
             onChange={(event) => update("category_id", event.target.value)}
             className="rounded-lg border border-slate-300 px-3 py-2"
@@ -139,6 +143,8 @@ export function HrJobForm({
         <label className="flex flex-col gap-1 text-sm">
           <span className="text-slate-600">Loại hình</span>
           <select
+            id="job_type"
+            name="job_type"
             value={form.job_type}
             onChange={(event) => update("job_type", event.target.value)}
             className="rounded-lg border border-slate-300 px-3 py-2"
@@ -156,6 +162,8 @@ export function HrJobForm({
           <input
             required
             maxLength={150}
+            id="location"
+            name="location"
             value={form.location}
             onChange={(event) => update("location", event.target.value)}
             className="rounded-lg border border-slate-300 px-3 py-2"
@@ -166,6 +174,8 @@ export function HrJobForm({
           <span className="text-slate-600">Múi giờ</span>
           <input
             maxLength={50}
+            id="timezone"
+            name="timezone"
             value={form.timezone}
             onChange={(event) => update("timezone", event.target.value)}
             placeholder="UTC+7"
@@ -179,6 +189,8 @@ export function HrJobForm({
             type="number"
             min={0}
             step="0.01"
+            id="salary_min"
+            name="salary_min"
             value={form.salary_min}
             onChange={(event) => update("salary_min", event.target.value)}
             className="rounded-lg border border-slate-300 px-3 py-2"
@@ -191,6 +203,8 @@ export function HrJobForm({
             type="number"
             min={0}
             step="0.01"
+            id="salary_max"
+            name="salary_max"
             value={form.salary_max}
             onChange={(event) => update("salary_max", event.target.value)}
             className="rounded-lg border border-slate-300 px-3 py-2"
@@ -200,6 +214,8 @@ export function HrJobForm({
         <label className="flex flex-col gap-1 text-sm">
           <span className="text-slate-600">Tiền tệ</span>
           <select
+            id="currency"
+            name="currency"
             value={form.currency}
             onChange={(event) => update("currency", event.target.value)}
             className="rounded-lg border border-slate-300 px-3 py-2"
@@ -217,6 +233,8 @@ export function HrJobForm({
           <span className="text-slate-600">Hạn nộp</span>
           <input
             type="datetime-local"
+            id="expires_at"
+            name="expires_at"
             value={form.expires_at}
             onChange={(event) => update("expires_at", event.target.value)}
             className="rounded-lg border border-slate-300 px-3 py-2"
@@ -229,6 +247,8 @@ export function HrJobForm({
         <textarea
           required
           rows={6}
+          id="description"
+          name="description"
           value={form.description}
           onChange={(event) => update("description", event.target.value)}
           className="rounded-lg border border-slate-300 px-3 py-2"
@@ -240,6 +260,8 @@ export function HrJobForm({
         <textarea
           required
           rows={5}
+          id="requirements"
+          name="requirements"
           value={form.requirements}
           onChange={(event) => update("requirements", event.target.value)}
           className="rounded-lg border border-slate-300 px-3 py-2"

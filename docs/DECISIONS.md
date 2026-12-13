@@ -251,3 +251,12 @@
 - `robots.txt` chặn `/hr`, `/admin`, `/login`, `/register`, `/api/`.
 - i18n (`next-intl`) **chưa làm** trong bước này: cần chuyển toàn bộ route sang `/[locale]` + dịch ~30 màn hình,
   tách thành bước riêng để không trộn refactor routing với SEO.
+
+## D-033 — UI e2e bằng Playwright
+- Playwright + Chromium headless, 9 test trong `frontend/e2e`, chạy được local và CI.
+- Seed dữ liệu qua API với `request` context riêng cho Admin và HR (không dùng chung cookie).
+- Không dọn dữ liệu sau test; dùng DB dev/e2e riêng.
+- Thêm `id`/`name` cho input form để selector ổn định (cũng tốt cho autofill/a11y).
+- Rate limit chuyển sang env (`RATE_LIMIT_*_LIMIT`), dev compose nới 1000 để chạy e2e;
+  production giữ default.
+- `output: standalone` chỉ bật khi `NEXT_STANDALONE=1` (Docker), để `next start` dùng bình thường khi test.

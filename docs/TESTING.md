@@ -195,3 +195,50 @@ Không chạy trên mỗi PR để tránh tăng thời gian CI (build image ~4�
 - Phụ thuộc Docker + build image; chậm hơn unit test.
 - Không kiểm tra UI (chưa có frontend).
 - Không kiểm tra Google OAuth thật (đã có integration test với stub).
+
+## 12. UI e2e (Playwright)
+
+Frontend có bộ test UI thật trong `frontend/e2e`, chạy trên Chromium headless.
+
+**Yêu cầu**
+
+- Stack backend đang chạy: `cd infrastructure && docker compose up -d`
+- Frontend đã build: `cd frontend && npm run build`
+- Đã cài browser: `npx playwright install chromium`
+- Biến môi trường: `E2E_ADMIN_EMAIL`, `E2E_ADMIN_PASSWORD` (Admin đã seed)
+
+**Chạy**
+
+```bash
+cd frontend
+set -a && . ../infrastructure/.env && set +a
+E2E_ADMIN_EMAIL="$ADMIN_EMAIL" E2E_ADMIN_PASSWORD="$ADMIN_PASSWORD" npx playwright test
+```
+
+`playwright.config.ts` tự start `npm run start` nếu cổng 3000 chưa có server
+(`reuseExistingServer: true`). Đặt `E2E_BASE_URL` để test một môi trường khác.
+
+**Bộ test**
+
+| Spec | Nội dung |
+|---|---|
+| `auth.spec.ts` | guard `/hr`, `/admin`; đăng nhập sai hiện lỗi |
+| `public.spec.ts` | job xuất hiện ở trang chủ, link slug, canonical, JSON-LD; `/jobs/{id}` cũ; sitemap + robots |
+| `hr-flow.spec.ts` | HR đăng nhập UI → tạo tin qua form → gửi duyệt → Admin duyệt → trạng thái "Đang hiển thị" |
+| `admin.spec.ts` | Admin login, 4 màn admin, HR bị chặn khỏi `/admin` |
+
+**Seed dữ liệu**
+
+Test tự tạo dữ liệu qua API bằng `request` context riêng cho từng vai trò
+(`e2e/helpers.ts`). Email có timestamp nên chạy lặp không xung đột.
+Không xoá dữ liệu sau test — dùng DB e2e/dev riêng.
+
+**CI**
+
+`.github/workflows/e2e.yml` có 2 job: `e2e` (API smoke) và `frontend-ui` (Playwright).
+Job UI build stack + frontend, cài Chromium, chạy test, upload trace khi fail.
+
+**Lưu ý rate limit**
+
+Dev compose nới rate limit (`RATE_LIMIT_*_LIMIT=1000`) để chạy nhiều lần đăng nhập.
+Production không set các biến này → dùng default trong code (10/60s login, ...).

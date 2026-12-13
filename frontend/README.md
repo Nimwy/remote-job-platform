@@ -59,6 +59,7 @@ src/
 | `npm run build` | build production + type check |
 | `npm run start` | chạy bản build |
 | `npm run lint` | ESLint (chưa cấu hình — thêm khi port đủ screen) |
+| `npm run test:e2e` | Playwright UI e2e (cần stack + `E2E_ADMIN_*`) |
 
 ## Routes
 
@@ -88,6 +89,16 @@ src/
 - `metadataBase`, canonical, OpenGraph, Twitter lấy từ `SITE_URL`.
 - JSON-LD: `WebSite` (layout), `ItemList` (trang chủ), `JobPosting` + `BreadcrumbList` (chi tiết).
 - `/sitemap.xml` sinh từ API (revalidate 1h); `/robots.txt` chặn khu vực HR/Admin/API.
+
+## UI e2e
+
+```bash
+cd frontend
+set -a && . ../infrastructure/.env && set +a
+E2E_ADMIN_EMAIL="$ADMIN_EMAIL" E2E_ADMIN_PASSWORD="$ADMIN_PASSWORD" npm run test:e2e
+```
+
+Chi tiết: `docs/TESTING.md` mục 12.
 
 ## Slice tiếp theo
 

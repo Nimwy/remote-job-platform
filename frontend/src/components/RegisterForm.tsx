@@ -61,6 +61,8 @@ export function RegisterForm() {
       <label className="flex flex-col gap-1 text-sm">
         <span className="text-slate-600">Họ tên</span>
         <input
+          id="name"
+          name="name"
           required
           maxLength={100}
           value={form.name}
@@ -72,6 +74,8 @@ export function RegisterForm() {
       <label className="flex flex-col gap-1 text-sm">
         <span className="text-slate-600">Email</span>
         <input
+          id="email"
+          name="email"
           type="email"
           required
           value={form.email}
@@ -83,6 +87,8 @@ export function RegisterForm() {
       <label className="flex flex-col gap-1 text-sm">
         <span className="text-slate-600">Mật khẩu (tối thiểu 8 ký tự)</span>
         <input
+          id="password"
+          name="password"
           type="password"
           required
           minLength={8}
@@ -96,6 +102,8 @@ export function RegisterForm() {
       <label className="flex flex-col gap-1 text-sm">
         <span className="text-slate-600">Công ty</span>
         <input
+          id="company_name"
+          name="company_name"
           required
           maxLength={150}
           value={form.company_name}

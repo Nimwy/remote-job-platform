@@ -7,6 +7,7 @@ RUN npm ci
 
 COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
+ENV NEXT_STANDALONE=1
 RUN npm run build
 
 # Runtime stage (Next standalone)

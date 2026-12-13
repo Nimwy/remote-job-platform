@@ -34,6 +34,11 @@ services:
       AUTH_COOKIE_SECURE: "false"
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      # Dev/test dễ hơn production; production không set -> dùng default trong code.
+      RATE_LIMIT_LOGIN_LIMIT: ${RATE_LIMIT_LOGIN_LIMIT:-1000}
+      RATE_LIMIT_REGISTER_LIMIT: ${RATE_LIMIT_REGISTER_LIMIT:-1000}
+      RATE_LIMIT_REFRESH_LIMIT: ${RATE_LIMIT_REFRESH_LIMIT:-1000}
+      RATE_LIMIT_PASSWORD_LIMIT: ${RATE_LIMIT_PASSWORD_LIMIT:-1000}
     ports:
       - "${AUTH_PORT:-8081}:8081"
     depends_on:
