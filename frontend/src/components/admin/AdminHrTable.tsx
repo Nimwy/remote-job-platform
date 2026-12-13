@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { useTranslations } from "next-intl";
+
 import { useRouter } from "@/i18n/navigation";
 
 import {
@@ -19,15 +21,9 @@ const STATUS_STYLES: Record<string, string> = {
   unblocking: "bg-orange-50 text-orange-700",
 };
 
-const STATUS_LABELS: Record<string, string> = {
-  pending: "Chờ duyệt",
-  active: "Hoạt động",
-  blocking: "Đang khoá",
-  blocked: "Bị khoá",
-  unblocking: "Đang mở",
-};
-
 export function AdminHrTable({ users }: { users: AdminUser[] }) {
+  const t = useTranslations("admin.table");
+  const statusT = useTranslations("status");
   const router = useRouter();
   const [busyId, setBusyId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -39,7 +35,7 @@ export function AdminHrTable({ users }: { users: AdminUser[] }) {
       await action();
       router.refresh();
     } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : "Thao tác thất bại");
+      setError(caught instanceof ApiError ? caught.message : t("actionFailed"));
     } finally {
       setBusyId(null);
     }
@@ -48,7 +44,7 @@ export function AdminHrTable({ users }: { users: AdminUser[] }) {
   if (users.length === 0) {
     return (
       <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600">
-        Không có tài khoản HR nào khớp bộ lọc.
+        {t("noUsers")}
       </div>
     );
   }
@@ -65,10 +61,10 @@ export function AdminHrTable({ users }: { users: AdminUser[] }) {
         <table className="w-full text-left text-sm">
           <thead className="bg-slate-50 text-xs uppercase text-slate-500">
             <tr>
-              <th className="px-4 py-3">HR</th>
-              <th className="px-4 py-3 text-right">Số tin</th>
-              <th className="px-4 py-3">Trạng thái</th>
-              <th className="px-4 py-3 text-right">Thao tác</th>
+              <th className="px-4 py-3">{t("hr")}</th>
+              <th className="px-4 py-3 text-right">{t("jobs")}</th>
+              <th className="px-4 py-3">{t("status")}</th>
+              <th className="px-4 py-3 text-right">{t("actions")}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -80,7 +76,7 @@ export function AdminHrTable({ users }: { users: AdminUser[] }) {
                     <p className="font-medium text-slate-900">{user.name}</p>
                     <p className="text-xs text-slate-500">{user.email}</p>
                     <p className="text-xs text-slate-500">
-                      {user.company_name ?? "Chưa có công ty"}
+                      {user.company_name ?? t("noCompany")}
                     </p>
                   </td>
                   <td className="px-4 py-3 text-right font-medium text-slate-800">
@@ -92,7 +88,7 @@ export function AdminHrTable({ users }: { users: AdminUser[] }) {
                         STATUS_STYLES[user.status] ?? "bg-slate-100 text-slate-700"
                       }`}
                     >
-                      {STATUS_LABELS[user.status] ?? user.status}
+                      {statusT(user.status)}
                     </span>
                     {user.projection_sync ? (
                       <p className="mt-1 text-xs text-slate-400">projection: {user.projection_sync}</p>
@@ -107,7 +103,7 @@ export function AdminHrTable({ users }: { users: AdminUser[] }) {
                           onClick={() => run(user.id, () => approveHrUser(user.id))}
                           className="text-green-700 hover:underline disabled:opacity-50"
                         >
-                          Duyệt
+                          {t("approve")}
                         </button>
                       ) : null}
 
@@ -116,13 +112,13 @@ export function AdminHrTable({ users }: { users: AdminUser[] }) {
                           type="button"
                           disabled={busy}
                           onClick={() => {
-                            if (window.confirm(`Khoá HR ${user.email}?`)) {
+                            if (window.confirm(t("confirmBlock", { email: user.email }))) {
                               run(user.id, () => blockHrUser(user.id));
                             }
                           }}
                           className="text-red-700 hover:underline disabled:opacity-50"
                         >
-                          Khoá
+                          {t("block")}
                         </button>
                       ) : null}
 
@@ -133,7 +129,7 @@ export function AdminHrTable({ users }: { users: AdminUser[] }) {
                           onClick={() => run(user.id, () => unblockHrUser(user.id))}
                           className="text-blue-700 hover:underline disabled:opacity-50"
                         >
-                          Mở khoá
+                          {t("unblock")}
                         </button>
                       ) : null}
                     </div>

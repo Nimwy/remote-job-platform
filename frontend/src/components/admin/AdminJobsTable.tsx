@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { useTranslations } from "next-intl";
+
 import { Link, useRouter } from "@/i18n/navigation";
 
 import {
@@ -26,6 +28,9 @@ const STATUS_STYLES: Record<string, string> = {
 };
 
 export function AdminJobsTable({ jobs }: { jobs: AdminJob[] }) {
+  const t = useTranslations("admin.jobsTable");
+  const adminT = useTranslations("admin");
+  const statusT = useTranslations("status");
   const router = useRouter();
   const [busyId, setBusyId] = useState<number | null>(null);
   const [rejectingId, setRejectingId] = useState<number | null>(null);
@@ -41,7 +46,7 @@ export function AdminJobsTable({ jobs }: { jobs: AdminJob[] }) {
       setReason("");
       router.refresh();
     } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : "Thao tác thất bại");
+      setError(caught instanceof ApiError ? caught.message : t("actionFailed"));
     } finally {
       setBusyId(null);
     }
@@ -50,7 +55,7 @@ export function AdminJobsTable({ jobs }: { jobs: AdminJob[] }) {
   if (jobs.length === 0) {
     return (
       <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600">
-        Không có tin nào khớp bộ lọc.
+        {adminT("emptyJobs")}
       </div>
     );
   }
@@ -81,7 +86,9 @@ export function AdminJobsTable({ jobs }: { jobs: AdminJob[] }) {
                     {formatDate(job.created_at)}
                   </p>
                   {job.rejection_reason ? (
-                    <p className="mt-1 text-xs text-red-600">Lý do: {job.rejection_reason}</p>
+                    <p className="mt-1 text-xs text-red-600">
+                      {t("rejectionPrefix")} {job.rejection_reason}
+                    </p>
                   ) : null}
                 </div>
                 <span
@@ -89,7 +96,7 @@ export function AdminJobsTable({ jobs }: { jobs: AdminJob[] }) {
                     STATUS_STYLES[job.status] ?? "bg-slate-100 text-slate-700"
                   }`}
                 >
-                  {job.status}
+                  {statusT(job.status)}
                 </span>
               </div>
 
@@ -102,7 +109,7 @@ export function AdminJobsTable({ jobs }: { jobs: AdminJob[] }) {
                       onClick={() => run(job.id, () => approveJob(job.id))}
                       className="rounded bg-green-600 px-3 py-1.5 font-medium text-white hover:bg-green-700 disabled:opacity-50"
                     >
-                      Duyệt
+                      {t("approve")}
                     </button>
                     <button
                       type="button"
@@ -113,7 +120,7 @@ export function AdminJobsTable({ jobs }: { jobs: AdminJob[] }) {
                       }}
                       className="rounded border border-red-300 px-3 py-1.5 font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
                     >
-                      Từ chối
+                      {t("reject")}
                     </button>
                   </>
                 ) : null}
@@ -125,7 +132,7 @@ export function AdminJobsTable({ jobs }: { jobs: AdminJob[] }) {
                     onClick={() => run(job.id, () => hideJob(job.id))}
                     className="rounded border border-slate-300 px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
                   >
-                    Ẩn tin
+                    {t("hide")}
                   </button>
                 ) : null}
 
@@ -136,7 +143,7 @@ export function AdminJobsTable({ jobs }: { jobs: AdminJob[] }) {
                     onClick={() => run(job.id, () => unhideJob(job.id))}
                     className="rounded border border-blue-300 px-3 py-1.5 font-medium text-blue-700 hover:bg-blue-50 disabled:opacity-50"
                   >
-                    Hiện lại
+                    {t("unhide")}
                   </button>
                 ) : null}
 
@@ -144,13 +151,13 @@ export function AdminJobsTable({ jobs }: { jobs: AdminJob[] }) {
                   type="button"
                   disabled={busy}
                   onClick={() => {
-                    if (window.confirm(`Xoá vĩnh viễn tin "${job.title}"?`)) {
+                    if (window.confirm(t("confirmDelete", { title: job.title }))) {
                       run(job.id, () => deleteAdminJob(job.id));
                     }
                   }}
                   className="text-red-700 hover:underline disabled:opacity-50"
                 >
-                  Xoá
+                  {t("delete")}
                 </button>
               </div>
 
@@ -160,7 +167,7 @@ export function AdminJobsTable({ jobs }: { jobs: AdminJob[] }) {
                     type="text"
                     value={reason}
                     onChange={(event) => setReason(event.target.value)}
-                    placeholder="Lý do từ chối (bắt buộc)"
+                    placeholder={t("rejectReason")}
                     className="min-w-64 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm"
                   />
                   <button
@@ -169,14 +176,14 @@ export function AdminJobsTable({ jobs }: { jobs: AdminJob[] }) {
                     onClick={() => run(job.id, () => rejectJob(job.id, reason.trim()))}
                     className="rounded bg-red-600 px-3 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50"
                   >
-                    Xác nhận từ chối
+                    {t("confirmReject")}
                   </button>
                   <button
                     type="button"
                     onClick={() => setRejectingId(null)}
                     className="text-sm text-slate-600 hover:text-slate-900"
                   >
-                    Huỷ
+                    {t("cancel")}
                   </button>
                 </div>
               ) : null}

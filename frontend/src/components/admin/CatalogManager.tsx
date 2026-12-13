@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { useTranslations } from "next-intl";
+
 import { useRouter } from "@/i18n/navigation";
 
 import {
@@ -21,6 +23,7 @@ export function CatalogManager({
   categories: CatalogCategory[];
   tags: Tag[];
 }) {
+  const t = useTranslations("catalog");
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -45,7 +48,7 @@ export function CatalogManager({
             : caught.message,
         );
       } else {
-        setError("Thao tác thất bại");
+        setError(t("actionFailed"));
       }
     } finally {
       setBusy(false);
@@ -62,15 +65,13 @@ export function CatalogManager({
 
       <section className="rounded-xl border border-slate-200 bg-white">
         <header className="border-b border-slate-100 px-4 py-3">
-          <h2 className="font-semibold text-slate-900">Danh mục</h2>
-          <p className="mt-1 text-xs text-slate-500">
-            Không xoá cứng; tắt để ẩn khỏi bộ lọc public nhưng giữ tin cũ.
-          </p>
+          <h2 className="font-semibold text-slate-900">{t("categoryTitle")}</h2>
+          <p className="mt-1 text-xs text-slate-500">{t("categoryHint")}</p>
         </header>
 
         <div className="flex flex-wrap items-end gap-2 border-b border-slate-100 px-4 py-3">
           <label className="flex flex-col gap-1 text-xs">
-            <span className="text-slate-500">Tên</span>
+            <span className="text-slate-500">{t("name")}</span>
             <input
               value={newCategory.name}
               onChange={(event) => setNewCategory((c) => ({ ...c, name: event.target.value }))}
@@ -78,7 +79,7 @@ export function CatalogManager({
             />
           </label>
           <label className="flex flex-col gap-1 text-xs">
-            <span className="text-slate-500">Slug (tuỳ chọn)</span>
+            <span className="text-slate-500">{t("slug")}</span>
             <input
               value={newCategory.slug}
               onChange={(event) => setNewCategory((c) => ({ ...c, slug: event.target.value }))}
@@ -86,7 +87,7 @@ export function CatalogManager({
             />
           </label>
           <label className="flex flex-col gap-1 text-xs">
-            <span className="text-slate-500">Thứ tự</span>
+            <span className="text-slate-500">{t("sortOrder")}</span>
             <input
               type="number"
               min={0}
@@ -111,7 +112,7 @@ export function CatalogManager({
             }
             className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
           >
-            Thêm danh mục
+            {t("addCategory")}
           </button>
         </div>
 
@@ -143,10 +144,10 @@ export function CatalogManager({
                     }
                     className="text-blue-700 hover:underline"
                   >
-                    Lưu
+                    {t("save")}
                   </button>
                   <button type="button" onClick={() => setEditing(null)} className="text-slate-600">
-                    Huỷ
+                    {t("cancel")}
                   </button>
                 </>
               ) : (
@@ -159,7 +160,7 @@ export function CatalogManager({
                       category.is_active ? "bg-green-50 text-green-700" : "bg-slate-100 text-slate-500"
                     }`}
                   >
-                    {category.is_active ? "active" : "inactive"}
+                    {category.is_active ? t("active") : t("inactive")}
                   </span>
 
                   <span className="ml-auto flex gap-3 text-xs">
@@ -175,7 +176,7 @@ export function CatalogManager({
                       }
                       className="text-blue-700 hover:underline"
                     >
-                      Sửa
+                      {t("edit")}
                     </button>
                     <button
                       type="button"
@@ -189,7 +190,7 @@ export function CatalogManager({
                       }
                       className="text-slate-700 hover:underline disabled:opacity-50"
                     >
-                      {category.is_active ? "Tắt" : "Bật"}
+                      {category.is_active ? t("turnOff") : t("turnOn")}
                     </button>
                   </span>
                 </>
@@ -197,19 +198,19 @@ export function CatalogManager({
             </li>
           ))}
           {categories.length === 0 ? (
-            <li className="px-4 py-4 text-sm text-slate-500">Chưa có danh mục.</li>
+            <li className="px-4 py-4 text-sm text-slate-500">{t("noCategories")}</li>
           ) : null}
         </ul>
       </section>
 
       <section className="rounded-xl border border-slate-200 bg-white">
         <header className="border-b border-slate-100 px-4 py-3">
-          <h2 className="font-semibold text-slate-900">Tag</h2>
+          <h2 className="font-semibold text-slate-900">{t("tagTitle")}</h2>
         </header>
 
         <div className="flex flex-wrap items-end gap-2 border-b border-slate-100 px-4 py-3">
           <label className="flex flex-col gap-1 text-xs">
-            <span className="text-slate-500">Tên</span>
+            <span className="text-slate-500">{t("name")}</span>
             <input
               value={newTag.name}
               onChange={(event) => setNewTag((t) => ({ ...t, name: event.target.value }))}
@@ -217,7 +218,7 @@ export function CatalogManager({
             />
           </label>
           <label className="flex flex-col gap-1 text-xs">
-            <span className="text-slate-500">Slug (tuỳ chọn)</span>
+            <span className="text-slate-500">{t("slug")}</span>
             <input
               value={newTag.slug}
               onChange={(event) => setNewTag((t) => ({ ...t, slug: event.target.value }))}
@@ -235,7 +236,7 @@ export function CatalogManager({
             }
             className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
           >
-            Thêm tag
+            {t("addTag")}
           </button>
         </div>
 
@@ -264,10 +265,10 @@ export function CatalogManager({
                     }
                     className="text-blue-700 hover:underline"
                   >
-                    Lưu
+                    {t("save")}
                   </button>
                   <button type="button" onClick={() => setEditing(null)} className="text-slate-600">
-                    Huỷ
+                    {t("cancel")}
                   </button>
                 </>
               ) : (
@@ -279,7 +280,7 @@ export function CatalogManager({
                       tag.is_active === false ? "bg-slate-100 text-slate-500" : "bg-green-50 text-green-700"
                     }`}
                   >
-                    {tag.is_active === false ? "inactive" : "active"}
+                    {tag.is_active === false ? t("inactive") : t("active")}
                   </span>
 
                   <span className="ml-auto flex gap-3 text-xs">
@@ -290,7 +291,7 @@ export function CatalogManager({
                       }
                       className="text-blue-700 hover:underline"
                     >
-                      Sửa
+                      {t("edit")}
                     </button>
                     <button
                       type="button"
@@ -304,7 +305,7 @@ export function CatalogManager({
                       }
                       className="text-slate-700 hover:underline disabled:opacity-50"
                     >
-                      {tag.is_active === false ? "Bật" : "Tắt"}
+                      {tag.is_active === false ? t("turnOn") : t("turnOff")}
                     </button>
                   </span>
                 </>
@@ -312,7 +313,7 @@ export function CatalogManager({
             </li>
           ))}
           {tags.length === 0 ? (
-            <li className="px-4 py-4 text-sm text-slate-500">Chưa có tag.</li>
+            <li className="px-4 py-4 text-sm text-slate-500">{t("noTags")}</li>
           ) : null}
         </ul>
       </section>

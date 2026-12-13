@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 
+import { ADMIN_EMAIL, ADMIN_PASSWORD } from "./helpers";
+
 test.describe("i18n", () => {
   test("root redirects to the default Vietnamese locale", async ({ page }) => {
     await page.context().clearCookies();
@@ -31,6 +33,28 @@ test.describe("i18n", () => {
     await page.getByLabel("Language").selectOption("en");
     await expect(page).toHaveURL(/\/en\/login$/);
     await expect(page.getByRole("heading", { level: 1, name: "Sign in" })).toBeVisible();
+    await page.context().clearCookies();
+  });
+
+  test("admin area renders in English", async ({ page }) => {
+    test.skip(!ADMIN_EMAIL || !ADMIN_PASSWORD, "Cần E2E_ADMIN_EMAIL/E2E_ADMIN_PASSWORD");
+    await page.context().clearCookies();
+
+    await page.goto("/en/login");
+    await page.locator("#email").fill(ADMIN_EMAIL);
+    await page.locator("#password").fill(ADMIN_PASSWORD);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page).toHaveURL(/\/en$/);
+
+    await page.goto("/en/admin");
+    await expect(page.getByRole("heading", { level: 1, name: "Admin" })).toBeVisible();
+    await expect(page.getByText("HR management").first()).toBeVisible();
+
+    await page.goto("/en/admin/jobs");
+    await expect(page.getByRole("heading", { level: 1, name: "Job moderation" })).toBeVisible();
+
+    await page.goto("/en/admin/catalog");
+    await expect(page.getByRole("heading", { level: 1, name: "Categories & tags" })).toBeVisible();
     await page.context().clearCookies();
   });
 });

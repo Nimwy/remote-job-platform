@@ -1,13 +1,18 @@
-import { Link } from "@/i18n/navigation";
 import type { Metadata } from "next";
+import { getTranslations } from "next-intl/server";
 
+import { Link } from "@/i18n/navigation";
 import { getAdminJobs, getAdminUsers } from "@/lib/api";
 import { cookieHeader, requireAdmin } from "@/lib/auth";
 
-export const metadata: Metadata = { title: "Quản trị" };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("admin");
+  return { title: t("title"), robots: { index: false } };
+}
 
 export default async function AdminDashboardPage() {
   await requireAdmin("/admin");
+  const t = await getTranslations("admin");
   const cookie = await cookieHeader();
 
   let pendingHr = 0;
@@ -22,37 +27,35 @@ export default async function AdminDashboardPage() {
     pendingHr = hrPage.total;
     pendingJobs = jobPage.total;
   } catch (caught) {
-    error = caught instanceof Error ? caught.message : "Không tải được số liệu";
+    error = caught instanceof Error ? caught.message : t("loadError");
   }
 
   const cards = [
     {
       href: "/admin/hr",
-      title: "Quản lý HR",
-      value: `${pendingHr} chờ duyệt`,
-      description: "Duyệt, khoá, mở khoá tài khoản HR.",
+      title: t("hrTitle"),
+      value: t("pendingCount", { count: pendingHr }),
+      description: t("hrDesc"),
     },
     {
       href: "/admin/jobs",
-      title: "Kiểm duyệt tin",
-      value: `${pendingJobs} chờ duyệt`,
-      description: "Duyệt, từ chối, ẩn/hiện và xoá tin tuyển dụng.",
+      title: t("jobsTitle"),
+      value: t("pendingCount", { count: pendingJobs }),
+      description: t("jobsDesc"),
     },
     {
       href: "/admin/catalog",
-      title: "Danh mục & Tag",
-      value: "Quản lý catalog",
-      description: "Thêm, sửa, tắt/bật category và tag.",
+      title: t("catalogTitle"),
+      value: t("catalogValue"),
+      description: t("catalogDesc"),
     },
   ];
 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold text-slate-900">Quản trị</h1>
-        <p className="mt-1 text-sm text-slate-600">
-          Khu vực Admin: duyệt HR, kiểm duyệt tin và quản lý catalog.
-        </p>
+        <h1 className="text-2xl font-semibold text-slate-900">{t("title")}</h1>
+        <p className="mt-1 text-sm text-slate-600">{t("subtitle")}</p>
       </div>
 
       {error ? (

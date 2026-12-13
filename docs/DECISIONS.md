@@ -249,8 +249,8 @@
   `JobPosting` dùng `jobLocationType: TELECOMMUTE`, `applicantLocationRequirements` từ `location`, `baseSalary` khi có lương.
 - `sitemap.xml` sinh động từ API (tối đa 100 job, revalidate 1h), lỗi API thì trả sitemap tĩnh.
 - `robots.txt` chặn `/hr`, `/admin`, `/login`, `/register`, `/api/`.
-- i18n (`next-intl`) **chưa làm** trong bước này: cần chuyển toàn bộ route sang `/[locale]` + dịch ~30 màn hình,
-  tách thành bước riêng để không trộn refactor routing với SEO.
+- i18n (`next-intl`) tách sang bước riêng để không trộn refactor routing với SEO;
+  đã hoàn thành ở **D-037**.
 
 ## D-033 — UI e2e bằng Playwright
 - Playwright + Chromium headless, 9 test trong `frontend/e2e`, chạy được local và CI.
@@ -296,7 +296,7 @@
 - `localeDetection: false` để `/` luôn redirect `/vi`, không phụ thuộc Accept-Language/cookie.
 - Toàn bộ route chuyển vào `src/app/[locale]/...`; `Link`/`useRouter` lấy từ `@/i18n/navigation`
   để tự thêm prefix.
-- Message files `messages/vi.json`, `messages/en.json`; public/auth dịch đầy đủ ở bước này,
-  HR/Admin dịch ở bước tiếp theo.
+- Message files `messages/vi.json`, `messages/en.json`; public, auth, HR và Admin đều dùng message key.
+- Metadata HR/Admin đặt `robots: noindex`; canonical/hreflang chỉ áp cho trang public.
 - Canonical + hreflang sinh từ `localeAlternates`; sitemap phát cả URL `vi` và `en`.
 - Next rewrite thêm `/api/hr/profile` → auth-service (trước đây rơi vào job-service).

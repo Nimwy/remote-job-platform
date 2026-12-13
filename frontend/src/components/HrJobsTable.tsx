@@ -1,8 +1,9 @@
 "use client";
 
-import { Link, useRouter } from "@/i18n/navigation";
 import { useState } from "react";
+import { useTranslations } from "next-intl";
 
+import { Link, useRouter } from "@/i18n/navigation";
 import { ApiError, closeHrJob, deleteHrJob, submitHrJob } from "@/lib/api";
 import { jobPath } from "@/lib/jobUrl";
 import type { HrJob } from "@/types/api";
@@ -17,17 +18,9 @@ const STATUS_STYLES: Record<string, string> = {
   expired: "bg-slate-100 text-slate-500",
 };
 
-const STATUS_LABELS: Record<string, string> = {
-  draft: "Nháp",
-  pending: "Chờ duyệt",
-  approved: "Đang hiển thị",
-  rejected: "Bị từ chối",
-  closed: "Đã đóng",
-  hidden: "Bị ẩn",
-  expired: "Hết hạn",
-};
-
 export function HrJobsTable({ jobs }: { jobs: HrJob[] }) {
+  const t = useTranslations("hrJobs");
+  const statusT = useTranslations("status");
   const router = useRouter();
   const [busyId, setBusyId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -39,7 +32,7 @@ export function HrJobsTable({ jobs }: { jobs: HrJob[] }) {
       await action();
       router.refresh();
     } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : "Thao tác thất bại");
+      setError(caught instanceof ApiError ? caught.message : t("actionFailed"));
     } finally {
       setBusyId(null);
     }
@@ -48,9 +41,9 @@ export function HrJobsTable({ jobs }: { jobs: HrJob[] }) {
   if (jobs.length === 0) {
     return (
       <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600">
-        Chưa có tin tuyển dụng nào.{" "}
+        {t("empty")}{" "}
         <Link href="/hr/jobs/new" className="font-medium text-blue-700 hover:underline">
-          Đăng tin đầu tiên
+          {t("emptyAction")}
         </Link>
       </div>
     );
@@ -68,10 +61,10 @@ export function HrJobsTable({ jobs }: { jobs: HrJob[] }) {
         <table className="w-full text-left text-sm">
           <thead className="bg-slate-50 text-xs uppercase text-slate-500">
             <tr>
-              <th className="px-4 py-3">Tin</th>
-              <th className="px-4 py-3">Trạng thái</th>
-              <th className="px-4 py-3">Lượt xem</th>
-              <th className="px-4 py-3 text-right">Thao tác</th>
+              <th className="px-4 py-3">{t("title")}</th>
+              <th className="px-4 py-3">{t("status")}</th>
+              <th className="px-4 py-3">{t("views")}</th>
+              <th className="px-4 py-3 text-right">{t("actions")}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -84,34 +77,34 @@ export function HrJobsTable({ jobs }: { jobs: HrJob[] }) {
                       {job.title}
                     </Link>
                     <p className="mt-1 text-xs text-slate-500">
-                      {job.category.name} · {job.location ?? "Không có địa điểm"}
+                      {job.category.name} · {job.location ?? t("noLocation")}
                     </p>
                     {job.rejection_reason ? (
                       <p className="mt-1 text-xs text-red-600">
-                        Lý do: {job.rejection_reason}
+                        {t("rejectionPrefix")} {job.rejection_reason}
                       </p>
                     ) : null}
                   </td>
                   <td className="px-4 py-3">
                     <span className={`rounded-full px-2 py-1 text-xs font-medium ${STATUS_STYLES[job.status] ?? "bg-slate-100 text-slate-700"}`}>
-                      {STATUS_LABELS[job.status] ?? job.status}
+                      {statusT(job.status)}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-slate-600">{job.views}</td>
                   <td className="px-4 py-3">
                     <div className="flex flex-wrap justify-end gap-3 text-xs">
                       <Link href={`/hr/jobs/${job.id}/edit`} className="text-blue-700 hover:underline">
-                        Sửa
+                        {t("edit")}
                       </Link>
 
-                      {(job.status === "draft" || job.status === "rejected") ? (
+                      {job.status === "draft" || job.status === "rejected" ? (
                         <button
                           type="button"
                           disabled={busy}
                           onClick={() => run(job.id, () => submitHrJob(job.id))}
                           className="text-amber-700 hover:underline disabled:opacity-50"
                         >
-                          Gửi duyệt
+                          {t("submit")}
                         </button>
                       ) : null}
 
@@ -122,7 +115,7 @@ export function HrJobsTable({ jobs }: { jobs: HrJob[] }) {
                           onClick={() => run(job.id, () => closeHrJob(job.id))}
                           className="text-slate-700 hover:underline disabled:opacity-50"
                         >
-                          Đóng tin
+                          {t("close")}
                         </button>
                       ) : null}
 
@@ -131,13 +124,13 @@ export function HrJobsTable({ jobs }: { jobs: HrJob[] }) {
                           type="button"
                           disabled={busy}
                           onClick={() => {
-                            if (window.confirm("Xoá tin này?")) {
+                            if (window.confirm(t("confirmDelete"))) {
                               run(job.id, () => deleteHrJob(job.id));
                             }
                           }}
                           className="text-red-700 hover:underline disabled:opacity-50"
                         >
-                          Xoá
+                          {t("delete")}
                         </button>
                       ) : null}
                     </div>

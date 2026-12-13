@@ -104,8 +104,8 @@ Chi tiết: `docs/TESTING.md` mục 12.
 
 ## Slice tiếp theo
 
-- Dịch nốt HR/Admin UI + metadata (i18n còn lại).
 - Trang category/tag + HR profile.
+- UX/SEO parity nhỏ (`validThrough`, `/jobs`, `/admin/pending`).
 - TanStack Query + React Hook Form + Zod khi form/cache phức tạp hơn.
 
 ## Docker (production)

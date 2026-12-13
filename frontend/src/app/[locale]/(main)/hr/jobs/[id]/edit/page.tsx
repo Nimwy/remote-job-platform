@@ -1,12 +1,15 @@
 import type { Metadata } from "next";
-import { Link } from "@/i18n/navigation";
-import { localeRedirect } from "@/lib/auth";
+import { getTranslations } from "next-intl/server";
 
 import { HrJobForm } from "@/components/HrJobForm";
+import { Link } from "@/i18n/navigation";
 import { getCategories, getHrJob, getTags } from "@/lib/api";
-import { cookieHeader, requireUser } from "@/lib/auth";
+import { cookieHeader, localeRedirect, requireUser } from "@/lib/auth";
 
-export const metadata: Metadata = { title: "Sửa tin tuyển dụng" };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("jobForm");
+  return { title: t("editMetaTitle"), robots: { index: false } };
+}
 
 export default async function EditHrJobPage({
   params,
@@ -19,6 +22,10 @@ export default async function EditHrJobPage({
     await localeRedirect("/hr");
   }
 
+  const [t, statusT] = await Promise.all([
+    getTranslations("jobForm"),
+    getTranslations("status"),
+  ]);
   const cookie = await cookieHeader();
 
   try {
@@ -32,10 +39,14 @@ export default async function EditHrJobPage({
       <div className="space-y-5">
         <div>
           <Link href="/hr" className="text-sm text-blue-700 hover:underline">
-            ← Về khu vực HR
+            {t("back")}
           </Link>
-          <h1 className="mt-2 text-2xl font-semibold text-slate-900">Sửa tin: {job.title}</h1>
-          <p className="mt-1 text-sm text-slate-600">Trạng thái hiện tại: {job.status}</p>
+          <h1 className="mt-2 text-2xl font-semibold text-slate-900">
+            {t("editTitle", { title: job.title })}
+          </h1>
+          <p className="mt-1 text-sm text-slate-600">
+            {t("editHint", { status: statusT(job.status) })}
+          </p>
         </div>
 
         <div className="rounded-xl border border-slate-200 bg-white p-6">
@@ -47,11 +58,11 @@ export default async function EditHrJobPage({
     return (
       <div className="space-y-4">
         <Link href="/hr" className="text-sm text-blue-700 hover:underline">
-          ← Về khu vực HR
+          {t("back")}
         </Link>
         <div className="rounded-xl border border-slate-200 bg-white p-8 text-center">
-          <p className="font-medium text-slate-900">Không tìm thấy tin tuyển dụng</p>
-          <p className="mt-1 text-sm text-slate-600">Tin không tồn tại hoặc không thuộc tài khoản của bạn.</p>
+          <p className="font-medium text-slate-900">{t("notFoundTitle")}</p>
+          <p className="mt-1 text-sm text-slate-600">{t("notFoundBody")}</p>
         </div>
       </div>
     );

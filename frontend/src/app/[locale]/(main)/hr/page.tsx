@@ -1,21 +1,19 @@
-import { Link } from "@/i18n/navigation";
 import type { Metadata } from "next";
+import { getLocale, getTranslations } from "next-intl/server";
 
 import { HrJobsTable } from "@/components/HrJobsTable";
 import { StatsCards } from "@/components/StatsCards";
 import { ApiError, getHrJobs, getHrStats } from "@/lib/api";
+import { Link } from "@/i18n/navigation";
 import { cookieHeader, requireUser } from "@/lib/auth";
+import { localeAlternates } from "@/lib/site";
 
-export const metadata: Metadata = { title: "Khu vực HR" };
+export async function generateMetadata(): Promise<Metadata> {
+  const [t, locale] = await Promise.all([getTranslations("hr"), getLocale()]);
+  return { title: t("title"), alternates: localeAlternates(locale, "/hr"), robots: { index: false } };
+}
 
-const STATUS_TABS = [
-  { value: "", label: "Tất cả" },
-  { value: "draft", label: "Nháp" },
-  { value: "pending", label: "Chờ duyệt" },
-  { value: "approved", label: "Đang hiển thị" },
-  { value: "rejected", label: "Bị từ chối" },
-  { value: "closed", label: "Đã đóng" },
-];
+const STATUS_TABS = ["", "draft", "pending", "approved", "rejected", "closed"];
 
 export default async function HrDashboardPage({
   searchParams,
@@ -23,6 +21,10 @@ export default async function HrDashboardPage({
   searchParams: Promise<{ status?: string; page?: string }>;
 }) {
   const user = await requireUser("/hr");
+  const [t, statusT] = await Promise.all([
+    getTranslations("hr"),
+    getTranslations("status"),
+  ]);
   const params = await searchParams;
   const status = params.status ?? "";
   const page = Math.max(1, Number(params.page ?? "1") || 1);
@@ -30,9 +32,9 @@ export default async function HrDashboardPage({
   if (user.role !== "hr") {
     return (
       <div className="rounded-xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-900">
-        Tài khoản này không phải HR.{" "}
+        {t("notHr")}{" "}
         <Link href="/" className="font-medium underline">
-          Về trang chủ
+          {t("home")}
         </Link>
       </div>
     );
@@ -41,14 +43,12 @@ export default async function HrDashboardPage({
   if (user.status !== "active") {
     return (
       <div className="space-y-4">
-        <h1 className="text-2xl font-semibold text-slate-900">Khu vực HR</h1>
+        <h1 className="text-2xl font-semibold text-slate-900">{t("title")}</h1>
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-900">
-          <p className="font-medium">Tài khoản đang chờ duyệt</p>
-          <p className="mt-2">
-            Admin cần duyệt tài khoản HR trước khi bạn có thể đăng tin. Vui lòng quay lại sau.
-          </p>
+          <p className="font-medium">{t("pendingTitle")}</p>
+          <p className="mt-2">{t("pendingBody")}</p>
           <p className="mt-2 text-amber-800">
-            Trạng thái hiện tại: <strong>{user.status}</strong>
+            {t("pendingStatus")} <strong>{statusT(user.status)}</strong>
           </p>
         </div>
       </div>
@@ -67,16 +67,18 @@ export default async function HrDashboardPage({
       <div className="space-y-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-semibold text-slate-900">Xin chào, {user.name}</h1>
+            <h1 className="text-2xl font-semibold text-slate-900">
+              {t("greeting", { name: user.name })}
+            </h1>
             <p className="mt-1 text-sm text-slate-600">
-              {user.company_name ?? "Chưa cập nhật công ty"} · {user.email}
+              {user.company_name ?? t("companyFallback")} · {user.email}
             </p>
           </div>
           <Link
             href="/hr/jobs/new"
             className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
           >
-            + Đăng tin mới
+            {t("postJob")}
           </Link>
         </div>
 
@@ -84,11 +86,11 @@ export default async function HrDashboardPage({
 
         <div className="flex flex-wrap gap-2">
           {STATUS_TABS.map((tab) => {
-            const href = tab.value ? `/hr?status=${tab.value}` : "/hr";
-            const active = status === tab.value;
+            const href = tab ? `/hr?status=${tab}` : "/hr";
+            const active = status === tab;
             return (
               <Link
-                key={tab.value || "all"}
+                key={tab || "all"}
                 href={href}
                 className={`rounded-full px-3 py-1 text-sm ${
                   active
@@ -96,7 +98,7 @@ export default async function HrDashboardPage({
                     : "border border-slate-300 bg-white text-slate-700 hover:border-slate-400"
                 }`}
               >
-                {tab.label}
+                {tab ? statusT(tab) : t("all")}
               </Link>
             );
           })}
@@ -112,12 +114,12 @@ export default async function HrDashboardPage({
                   href={`/hr?${new URLSearchParams({ ...(status ? { status } : {}), page: String(jobs.page - 1) }).toString()}`}
                   className="rounded-lg border border-slate-300 bg-white px-3 py-2"
                 >
-                  ← Trang trước
+                  {t("previous")}
                 </Link>
               ) : null}
             </div>
             <span className="text-slate-600">
-              Trang {jobs.page} / {jobs.total_pages}
+              {t("page", { page: jobs.page, total: jobs.total_pages })}
             </span>
             <div>
               {jobs.page < jobs.total_pages ? (
@@ -125,7 +127,7 @@ export default async function HrDashboardPage({
                   href={`/hr?${new URLSearchParams({ ...(status ? { status } : {}), page: String(jobs.page + 1) }).toString()}`}
                   className="rounded-lg border border-slate-300 bg-white px-3 py-2"
                 >
-                  Trang sau →
+                  {t("next")}
                 </Link>
               ) : null}
             </div>
@@ -136,10 +138,10 @@ export default async function HrDashboardPage({
   } catch (caught) {
     const message = caught instanceof ApiError
       ? `${caught.message} (${caught.code})`
-      : "Đã xảy ra lỗi không xác định";
+      : t("loadError");
     return (
       <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-sm text-red-700">
-        <p className="font-medium">Không tải được khu vực HR</p>
+        <p className="font-medium">{t("loadError")}</p>
         <p className="mt-1">{message}</p>
       </div>
     );

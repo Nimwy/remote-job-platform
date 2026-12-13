@@ -1,17 +1,14 @@
 "use client";
 
-import { Link, useRouter } from "@/i18n/navigation";
 import { useState } from "react";
+import { useTranslations } from "next-intl";
+
+import { Link, useRouter } from "@/i18n/navigation";
 
 import { ApiError, createHrJob, updateHrJob, type HrJobInput } from "@/lib/api";
 import type { CatalogCategory, HrJob, Tag } from "@/types/api";
 
-const JOB_TYPES = [
-  { value: "fulltime", label: "Full-time" },
-  { value: "parttime", label: "Part-time" },
-  { value: "freelance", label: "Freelance" },
-  { value: "contract", label: "Hợp đồng" },
-];
+const JOB_TYPES = ["fulltime", "parttime", "freelance", "contract"] as const;
 
 const CURRENCIES = ["VND", "USD", "EUR", "SGD", "JPY", "GBP"];
 
@@ -35,6 +32,8 @@ export function HrJobForm({
   categories: CatalogCategory[];
   tags: Tag[];
 }) {
+  const t = useTranslations("jobForm");
+  const jobType = useTranslations("jobType");
   const router = useRouter();
 
   const [form, setForm] = useState({
@@ -100,7 +99,7 @@ export function HrJobForm({
             : caught.message,
         );
       } else {
-        setError("Lưu thất bại");
+        setError(t("saveFailed"));
       }
       setPending(false);
     }
@@ -110,7 +109,7 @@ export function HrJobForm({
     <form onSubmit={onSubmit} className="space-y-5">
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="flex flex-col gap-1 text-sm sm:col-span-2">
-          <span className="text-slate-600">Tiêu đề</span>
+          <span className="text-slate-600">{t("title")}</span>
           <input
             required
             maxLength={200}
@@ -123,7 +122,7 @@ export function HrJobForm({
         </label>
 
         <label className="flex flex-col gap-1 text-sm">
-          <span className="text-slate-600">Danh mục</span>
+          <span className="text-slate-600">{t("category")}</span>
           <select
             required
             id="category_id"
@@ -141,7 +140,7 @@ export function HrJobForm({
         </label>
 
         <label className="flex flex-col gap-1 text-sm">
-          <span className="text-slate-600">Loại hình</span>
+          <span className="text-slate-600">{t("jobType")}</span>
           <select
             id="job_type"
             name="job_type"
@@ -150,15 +149,15 @@ export function HrJobForm({
             className="rounded-lg border border-slate-300 px-3 py-2"
           >
             {JOB_TYPES.map((type) => (
-              <option key={type.value} value={type.value}>
-                {type.label}
+              <option key={type} value={type}>
+                {jobType(type)}
               </option>
             ))}
           </select>
         </label>
 
         <label className="flex flex-col gap-1 text-sm">
-          <span className="text-slate-600">Địa điểm (bắt buộc)</span>
+          <span className="text-slate-600">{t("location")}</span>
           <input
             required
             maxLength={150}
@@ -171,7 +170,7 @@ export function HrJobForm({
         </label>
 
         <label className="flex flex-col gap-1 text-sm">
-          <span className="text-slate-600">Múi giờ</span>
+          <span className="text-slate-600">{t("timezone")}</span>
           <input
             maxLength={50}
             id="timezone"
@@ -184,7 +183,7 @@ export function HrJobForm({
         </label>
 
         <label className="flex flex-col gap-1 text-sm">
-          <span className="text-slate-600">Lương từ</span>
+          <span className="text-slate-600">{t("salaryMin")}</span>
           <input
             type="number"
             min={0}
@@ -198,7 +197,7 @@ export function HrJobForm({
         </label>
 
         <label className="flex flex-col gap-1 text-sm">
-          <span className="text-slate-600">Lương tới</span>
+          <span className="text-slate-600">{t("salaryMax")}</span>
           <input
             type="number"
             min={0}
@@ -212,7 +211,7 @@ export function HrJobForm({
         </label>
 
         <label className="flex flex-col gap-1 text-sm">
-          <span className="text-slate-600">Tiền tệ</span>
+          <span className="text-slate-600">{t("currency")}</span>
           <select
             id="currency"
             name="currency"
@@ -220,7 +219,7 @@ export function HrJobForm({
             onChange={(event) => update("currency", event.target.value)}
             className="rounded-lg border border-slate-300 px-3 py-2"
           >
-            <option value="">Không chọn</option>
+            <option value="">{t("currencyNone")}</option>
             {CURRENCIES.map((currency) => (
               <option key={currency} value={currency}>
                 {currency}
@@ -230,7 +229,7 @@ export function HrJobForm({
         </label>
 
         <label className="flex flex-col gap-1 text-sm">
-          <span className="text-slate-600">Hạn nộp</span>
+          <span className="text-slate-600">{t("expiresAt")}</span>
           <input
             type="datetime-local"
             id="expires_at"
@@ -243,7 +242,7 @@ export function HrJobForm({
       </div>
 
       <label className="flex flex-col gap-1 text-sm">
-        <span className="text-slate-600">Mô tả công việc</span>
+        <span className="text-slate-600">{t("description")}</span>
         <textarea
           required
           rows={6}
@@ -256,7 +255,7 @@ export function HrJobForm({
       </label>
 
       <label className="flex flex-col gap-1 text-sm">
-        <span className="text-slate-600">Yêu cầu</span>
+        <span className="text-slate-600">{t("requirements")}</span>
         <textarea
           required
           rows={5}
@@ -269,7 +268,7 @@ export function HrJobForm({
       </label>
 
       <fieldset className="text-sm">
-        <legend className="text-slate-600">Tags</legend>
+        <legend className="text-slate-600">{t("tags")}</legend>
         <div className="mt-2 flex flex-wrap gap-3">
           {tags.map((tag) => (
             <label key={tag.id} className="flex items-center gap-2 text-slate-700">
@@ -282,7 +281,7 @@ export function HrJobForm({
             </label>
           ))}
           {tags.length === 0 ? (
-            <p className="text-slate-500">Chưa có tag nào trong hệ thống.</p>
+            <p className="text-slate-500">{t("noTags")}</p>
           ) : null}
         </div>
       </fieldset>
@@ -299,16 +298,16 @@ export function HrJobForm({
           disabled={pending}
           className="rounded-lg bg-blue-600 px-5 py-2 font-medium text-white hover:bg-blue-700 disabled:opacity-60"
         >
-          {pending ? "Đang lưu..." : mode === "create" ? "Tạo tin (nháp)" : "Lưu thay đổi"}
+          {pending ? t("saving") : mode === "create" ? t("createButton") : t("saveButton")}
         </button>
         <Link href="/hr" className="text-sm text-slate-600 hover:text-slate-900">
-          Huỷ
+          {t("cancel")}
         </Link>
       </div>
 
       {mode === "edit" && job ? (
         <p className="text-xs text-slate-500">
-          Sửa nội dung quan trọng của tin đang hiển thị sẽ đưa tin về trạng thái chờ duyệt.
+          {t("reapprovalNote")}
         </p>
       ) : null}
     </form>
