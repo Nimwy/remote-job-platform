@@ -4,6 +4,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 
 import { JobPostingJsonLd } from "@/components/seo/JobPostingJsonLd";
 import { JobBreadcrumbJsonLd } from "@/components/seo/JobListJsonLd";
+import { RichText } from "@/components/RichText";
 import { Link } from "@/i18n/navigation";
 import { contactHref, formatDate, formatSalary } from "@/lib/format";
 import { ApiError, getJob } from "@/lib/api";
@@ -184,10 +185,14 @@ export default async function JobDetailPage({ params }: { params: Params }) {
 
       <section className="rounded-xl border border-slate-200 bg-white p-6">
         <h2 className="text-lg font-semibold text-slate-900">{t("description")}</h2>
-        <p className="mt-3 whitespace-pre-line text-slate-700">{job.description}</p>
+        <div className="mt-3">
+          <RichText text={job.description} />
+        </div>
 
         <h2 className="mt-6 text-lg font-semibold text-slate-900">{t("requirements")}</h2>
-        <p className="mt-3 whitespace-pre-line text-slate-700">{job.requirements}</p>
+        <div className="mt-3">
+          <RichText text={job.requirements} />
+        </div>
       </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-6">

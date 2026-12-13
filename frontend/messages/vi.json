@@ -24,7 +24,8 @@
     "empty": "Chưa có tin tuyển dụng nào phù hợp.",
     "emptyHint": "Thử xoá bộ lọc hoặc quay lại sau.",
     "resultCount": "Tìm thấy {count} việc làm",
-    "loadErrorHint": "Kiểm tra job-service đang chạy và API_INTERNAL_URL đúng."
+    "loadErrorHint": "Kiểm tra job-service đang chạy và API_INTERNAL_URL đúng.",
+    "allJobs": "Tất cả việc làm"
   },
   "filters": {
     "keyword": "Từ khoá",
@@ -260,7 +261,8 @@
     "adminOnlyTitle": "Khu vực này dành cho Admin",
     "adminOnlyBody": "Tài khoản đang đăng nhập không có quyền quản trị.",
     "hrOnlyTitle": "Khu vực này dành cho tài khoản HR",
-    "hrOnlyBody": "Bạn đang đăng nhập bằng tài khoản không có quyền HR."
+    "hrOnlyBody": "Bạn đang đăng nhập bằng tài khoản không có quyền HR.",
+    "pendingTitle": "Hàng đợi duyệt tin"
   },
   "catalog": {
     "categoryTitle": "Danh mục",

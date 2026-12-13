@@ -68,6 +68,7 @@ Tất cả route có prefix locale: `/vi/...` (mặc định) và `/en/...`; `/`
 | Route | Mô tả |
 |---|---|
 | `/` | danh sách job public |
+| `/[locale]/jobs` | danh sách/tìm kiếm việc làm |
 | `/[locale]/jobs/[slug]-[id]` | chi tiết job (URL cũ `/jobs/[id]` vẫn chạy) |
 | `/[locale]/category/[slug]` | danh sách job theo category (CollectionPage JSON-LD) |
 | `/[locale]/tag/[slug]` | danh sách job theo tag (CollectionPage JSON-LD) |
@@ -79,6 +80,7 @@ Tất cả route có prefix locale: `/vi/...` (mặc định) và `/en/...`; `/`
 | `/[locale]/admin` | dashboard quản trị |
 | `/[locale]/admin/hr` | duyệt/khoá HR |
 | `/[locale]/admin/jobs` | kiểm duyệt tin |
+| `/[locale]/admin/pending` | redirect hàng đợi duyệt |
 | `/[locale]/admin/catalog` | quản lý category/tag |
 
 ## Ghi chú SSR
@@ -107,8 +109,8 @@ Chi tiết: `docs/TESTING.md` mục 12.
 
 ## Slice tiếp theo
 
-- UX/SEO parity nhỏ (`validThrough`, `/jobs`, `/admin/pending`).
 - Frontend unit tests (Vitest).
+- OpenAPI/Swagger nội bộ.
 - TanStack Query + React Hook Form + Zod khi form/cache phức tạp hơn.
 
 ## Docker (production)

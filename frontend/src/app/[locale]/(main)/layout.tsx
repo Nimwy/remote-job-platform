@@ -2,6 +2,7 @@ import { getTranslations } from "next-intl/server";
 
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { LogoutButton } from "@/components/LogoutButton";
+import { SessionExpiredRedirect } from "@/components/SessionExpiredRedirect";
 import { WebsiteJsonLd } from "@/components/seo/WebsiteJsonLd";
 import { Link } from "@/i18n/navigation";
 import { currentUser } from "@/lib/auth";
@@ -17,6 +18,7 @@ export default async function MainLayout({ children }: { children: React.ReactNo
   return (
     <div className="flex min-h-screen flex-col">
       <WebsiteJsonLd />
+      <SessionExpiredRedirect />
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-4">
           <Link href="/" className="text-lg font-semibold text-slate-900">

@@ -36,6 +36,13 @@ test.describe("Public pages", () => {
 
     const jsonLd = await page.locator('script[type="application/ld+json"]').allTextContents();
     expect(jsonLd.join(" ")).toContain('"JobPosting"');
+    expect(jsonLd.join(" ")).toContain('"validThrough"');
+  });
+
+  test("dedicated /jobs route lists jobs and keeps pagination base path", async ({ page }) => {
+    await page.goto(lp("/jobs"));
+    await expect(page.getByRole("heading", { level: 1, name: "Việc làm IT remote" })).toBeVisible();
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", /\/vi\/jobs$/);
   });
 
   test("legacy /jobs/{id} URL still resolves", async ({ page, request }) => {

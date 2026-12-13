@@ -54,7 +54,7 @@ Job Service read/sync + Auth Service register/login/refresh/admin/projection out
 - `deploy.yml` publishing images; `scripts/backup.sh` for both databases
 - Frontend SEO: slug URLs `/jobs/{slug}-{id}`, canonical/OpenGraph, JSON-LD (WebSite, ItemList,
   JobPosting, BreadcrumbList), dynamic `sitemap.xml` and `robots.txt`
-- Playwright UI e2e (9 tests) with CI job `frontend-ui`
+- Playwright UI e2e (18 tests) with CI job `frontend-ui`
 - HTTP hardening: explicit CORS, API CSP, 1 MB body limit (413), constant-time internal token,
   no default error details
 - Observability: Micrometer Prometheus metrics, business counters, Prometheus + Grafana compose
@@ -65,6 +65,8 @@ Job Service read/sync + Auth Service register/login/refresh/admin/projection out
   public/auth/HR/Admin UI, canonical + hreflang, sitemap both locales
 - Category/tag pages with CollectionPage JSON-LD, internal links and sitemap entries
 - HR profile page with avatar and contact-channel management
+- UX/SEO parity: `/jobs`, `/admin/pending`, default `validThrough`, dirty-form guard,
+  RichText bullets, client session-expired redirect
 - Auth Service rate limiting for login/register/refresh/change-password
 - `POST /api/auth/change-password` with session revocation
 - `infrastructure/docker-compose.yml`: PostgreSQL + auth-service + job-service with healthchecks
@@ -80,7 +82,9 @@ Job Service read/sync + Auth Service register/login/refresh/admin/projection out
 Microservices, Monorepo. Auth Service owns users/sessions/contacts; Job Service owns jobs/catalog plus read-only `hr_profiles`/`hr_profile_contacts` projections. Services communicate via internal REST (projection sync) and JWT (JWKS).
 
 ## Next Step
-- UX/SEO parity nhỏ (`validThrough`, `/jobs`, `/admin/pending`, dirty guard).
+- Frontend unit tests (Vitest) — quality parity.
+- OpenAPI/Swagger internal docs.
+- Production go-live (domain, cert, deployment).
 - Optional: distributed rate limiting (Redis); OpenTelemetry tracing.
 - Frontend CSP with nonce/hash for inline scripts.
 - Add Admin HR listing in Job Service (needs projection data such as job_count).

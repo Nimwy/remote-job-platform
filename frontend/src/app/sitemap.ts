@@ -7,7 +7,7 @@ import { absoluteUrl } from "@/lib/site";
 
 export const revalidate = 3600;
 
-const STATIC_PATHS = ["/", "/login", "/register"];
+const STATIC_PATHS = ["/", "/jobs", "/login", "/register"];
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const entries: MetadataRoute.Sitemap = [];

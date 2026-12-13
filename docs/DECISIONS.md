@@ -315,3 +315,11 @@
 - Validate trùng channel ở client; backend vẫn là nguồn kiểm tra cuối.
 - Lưu xong `router.refresh`, hiển thị trạng thái; thay đổi đi qua outbox sync sang Job Service.
 - Next rewrite `/api/hr/profile` đã có từ bước 18 nên PATCH same-origin hoạt động.
+
+## D-040 — UX/SEO parity nhỏ
+- `JobPosting.validThrough` luôn có: dùng `expires_at`, nếu trống thì `created_at + 60 ngày`.
+- Thêm route `/[locale]/jobs` (dùng lại component danh sách, pagination giữ `/jobs`).
+- Thêm `/[locale]/admin/pending` redirect sang `/admin/jobs?status=pending`.
+- HR job form có `beforeunload` guard khi có thay đổi chưa lưu.
+- Description/requirements render qua `RichText` (bullet list), không render HTML thô.
+- Client API 401 (trừ login/register/refresh/Google) gọi handler redirect về `/login` giữ locale.

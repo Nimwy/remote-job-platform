@@ -31,8 +31,10 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function HomePage({
   searchParams,
+  basePath = "/",
 }: {
   searchParams: Promise<SearchParams>;
+  basePath?: string;
 }) {
   const params = await searchParams;
   const page = Math.max(1, Number(firstValue(params.page) ?? "1") || 1);
@@ -107,7 +109,12 @@ export default async function HomePage({
               <JobCard key={job.id} job={job} />
             ))}
           </div>
-          <Pagination page={jobs.page} totalPages={jobs.total_pages} searchParams={params} />
+          <Pagination
+            page={jobs.page}
+            totalPages={jobs.total_pages}
+            searchParams={params}
+            basePath={basePath}
+          />
           <JobListJsonLd jobs={jobs.items} locale={locale} />
         </>
       ) : null}

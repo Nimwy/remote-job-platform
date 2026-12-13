@@ -24,7 +24,8 @@
     "empty": "No matching jobs yet.",
     "emptyHint": "Try clearing the filters or come back later.",
     "resultCount": "Found {count} jobs",
-    "loadErrorHint": "Check that job-service is running and API_INTERNAL_URL is correct."
+    "loadErrorHint": "Check that job-service is running and API_INTERNAL_URL is correct.",
+    "allJobs": "All jobs"
   },
   "filters": {
     "keyword": "Keyword",
@@ -260,7 +261,8 @@
     "adminOnlyTitle": "This area is for admins",
     "adminOnlyBody": "The signed-in account does not have admin access.",
     "hrOnlyTitle": "This area is for HR accounts",
-    "hrOnlyBody": "You are signed in with an account that does not have HR access."
+    "hrOnlyBody": "You are signed in with an account that does not have HR access.",
+    "pendingTitle": "Pending review queue"
   },
   "catalog": {
     "categoryTitle": "Categories",

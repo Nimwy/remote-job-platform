@@ -17,6 +17,22 @@ import type {
 const API_BASE = process.env.API_INTERNAL_URL ?? "http://localhost:8080";
 const AUTH_BASE = process.env.AUTH_INTERNAL_URL ?? "http://localhost:8081";
 
+let sessionExpiredHandler: (() => void) | null = null;
+
+/** Component trong layout đăng ký redirect locale-aware khi phiên hết hạn. */
+export function setSessionExpiredHandler(handler: (() => void) | null) {
+  sessionExpiredHandler = handler;
+}
+
+function isAuthAttempt(path: string): boolean {
+  return (
+    path.startsWith("/api/auth/login") ||
+    path.startsWith("/api/auth/register") ||
+    path.startsWith("/api/auth/refresh") ||
+    path.startsWith("/api/auth/google")
+  );
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -90,6 +106,9 @@ async function clientSend<T>(method: string, path: string, body?: unknown): Prom
   }
 
   if (!response.ok) {
+    if (response.status === 401 && !isAuthAttempt(path)) {
+      sessionExpiredHandler?.();
+    }
     throw await parseError(response);
   }
   if (response.status === 204) {

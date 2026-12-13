@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 
 import { Link, useRouter } from "@/i18n/navigation";
@@ -52,12 +52,27 @@ export function HrJobForm({
   const [selectedTagIds, setSelectedTagIds] = useState<number[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [dirty, setDirty] = useState(false);
+
+  useEffect(() => {
+    if (!dirty) {
+      return;
+    }
+    const handler = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handler);
+    return () => window.removeEventListener("beforeunload", handler);
+  }, [dirty]);
 
   function update<K extends keyof typeof form>(key: K, value: string) {
     setForm((current) => ({ ...current, [key]: value }));
+    setDirty(true);
   }
 
   function toggleTag(id: number) {
+    setDirty(true);
     setSelectedTagIds((current) =>
       current.includes(id) ? current.filter((value) => value !== id) : [...current, id],
     );
@@ -89,6 +104,7 @@ export function HrJobForm({
       const saved = mode === "create"
         ? await createHrJob(payload)
         : await updateHrJob(job!.id, payload);
+      setDirty(false);
       router.replace(`/hr?updated=${saved.id}`);
       router.refresh();
     } catch (caught) {

@@ -25,6 +25,10 @@ test.describe("Admin area", () => {
     await expect(page.getByRole("heading", { name: "Kiểm duyệt tin" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Chờ duyệt" })).toBeVisible();
 
+    await page.goto(lp("/admin/pending"));
+    await expect(page).toHaveURL(new RegExp(`/${E2E_LOCALE}/admin/jobs\\?status=pending$`));
+    await expect(page.getByRole("heading", { name: "Kiểm duyệt tin" })).toBeVisible();
+
     await page.goto(lp("/admin/catalog"));
     await expect(page.getByRole("heading", { name: "Danh mục & Tag" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Danh mục", exact: true })).toBeVisible();

@@ -2,6 +2,14 @@ import type { JobDetail } from "@/types/api";
 import { absoluteUrl } from "@/lib/site";
 import { jobPath } from "@/lib/jobUrl";
 
+const DEFAULT_VALIDITY_DAYS = 60;
+
+function addDays(iso: string, days: number): string {
+  const date = new Date(iso);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString();
+}
+
 const EMPLOYMENT_TYPE: Record<string, string> = {
   fulltime: "FULL_TIME",
   parttime: "PART_TIME",
@@ -47,9 +55,8 @@ export function JobPostingJsonLd({ job, locale }: { job: JobDetail; locale: stri
     },
   };
 
-  if (job.expires_at) {
-    data.validThrough = job.expires_at;
-  }
+  // Google khuyến nghị luôn có validThrough; job không đặt hạn thì mặc định +60 ngày.
+  data.validThrough = job.expires_at ?? addDays(job.created_at, DEFAULT_VALIDITY_DAYS);
 
   if (job.salary_min !== null || job.salary_max !== null) {
     data.baseSalary = {
