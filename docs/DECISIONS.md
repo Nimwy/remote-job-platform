@@ -328,3 +328,9 @@
 - Thêm Vitest (node environment) cho logic thuần: `jobUrl`, `site`, `format`.
 - Chưa dùng Testing Library/jsdom; component/UI đã có Playwright e2e.
 - CI frontend chạy `npm test` trước `npm run build`.
+
+## D-042 — OpenAPI/Swagger nội bộ
+- Dùng springdoc-openapi 3.2.1 (tương thích Spring Boot 4.2) cho cả 2 service.
+- `/v3/api-docs` và `/swagger-ui.html` chỉ truy cập trực tiếp trong mạng nội bộ.
+- Gateway/Nginx trả 404 cho `/v3/api-docs`, `/swagger-ui/`, `/swagger-ui.html` ở dev và production.
+- Không thay thế tài liệu `API_CONTRACTS.md`; OpenAPI là nguồn kiểm tra schema thực tế.

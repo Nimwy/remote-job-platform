@@ -76,8 +76,17 @@ server {
         include /etc/nginx/conf.d/proxy_common.inc;
     }
 
-    # Actuator không expose ra Internet
+    # Actuator/OpenAPI không expose ra Internet
     location /actuator/ {
+        return 404;
+    }
+    location /swagger-ui/ {
+        return 404;
+    }
+    location = /swagger-ui.html {
+        return 404;
+    }
+    location /v3/api-docs {
         return 404;
     }
 

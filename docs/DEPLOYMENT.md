@@ -246,5 +246,5 @@ docker compose -f docker-compose.prod.yml --env-file .env.production \
 - [ ] `ALLOWED_ORIGINS` đúng domain frontend (không `*`)
 - [ ] Không mở port 8080/8081/5432 ra Internet (chỉ 80/443)
 - [ ] Backup đã chạy thử và restore đã được kiểm tra
-- [ ] `/actuator/**` trả 404 qua gateway
+- [ ] `/actuator/**`, `/v3/api-docs`, `/swagger-ui*` trả 404 qua gateway
 - [ ] `frontend` image chạy được (`GET /` trả 200), SSR gọi đúng `API_INTERNAL_URL`/`AUTH_INTERNAL_URL`

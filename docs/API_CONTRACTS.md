@@ -1,5 +1,8 @@
 # API Contracts
 
+OpenAPI thực tế (chỉ nội bộ): `http://localhost:8081/v3/api-docs`, `http://localhost:8080/v3/api-docs`.
+Swagger UI: `/swagger-ui.html`. Gateway chặn các path này (404).
+
 ## 1. Phạm vi
 
 Đã triển khai:
