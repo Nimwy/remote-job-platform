@@ -1,0 +1,59 @@
+import Link from "next/link";
+
+type SearchParams = Record<string, string | string[] | undefined>;
+
+function buildHref(searchParams: SearchParams, page: number): string {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(searchParams)) {
+    if (key === "page" || typeof value !== "string" || value === "") {
+      continue;
+    }
+    query.set(key, value);
+  }
+  query.set("page", String(page));
+  return `/?${query.toString()}`;
+}
+
+export function Pagination({
+  page,
+  totalPages,
+  searchParams,
+}: {
+  page: number;
+  totalPages: number;
+  searchParams: SearchParams;
+}) {
+  if (totalPages <= 1) {
+    return null;
+  }
+
+  return (
+    <nav className="mt-6 flex items-center justify-between text-sm">
+      <div>
+        {page > 1 ? (
+          <Link
+            href={buildHref(searchParams, page - 1)}
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2 hover:border-slate-400"
+          >
+            ← Trang trước
+          </Link>
+        ) : null}
+      </div>
+
+      <span className="text-slate-600">
+        Trang {page} / {totalPages}
+      </span>
+
+      <div>
+        {page < totalPages ? (
+          <Link
+            href={buildHref(searchParams, page + 1)}
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2 hover:border-slate-400"
+          >
+            Trang sau →
+          </Link>
+        ) : null}
+      </div>
+    </nav>
+  );
+}

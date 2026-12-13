@@ -200,3 +200,17 @@ set -a && . infrastructure/.env && set +a
 
 Script đi qua toàn bộ luồng: duyệt HR → tạo/duyệt job → public → view dedup → khoá/mở HR → ẩn/hiện job.
 Kết thúc bằng `E2E PASS`. Chi tiết kịch bản: `docs/TESTING.md` mục 11.
+
+## 14. Frontend (dev)
+
+```bash
+cd ~/projects/remote-job-platform/frontend
+cp .env.example .env.local
+npm install
+npm run dev        # http://localhost:3000
+```
+
+- `API_INTERNAL_URL` (mặc định `http://localhost:8080`) dùng cho SSR fetch.
+- Trình duyệt gọi `/api/...` và Next rewrite sang service → same-origin, cookie hoạt động,
+  không cần CORS ở dev.
+- CI có job `Frontend` riêng: `npm ci` + `npm run build`.

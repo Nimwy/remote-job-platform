@@ -13,6 +13,9 @@ Hiện có 2 service độc lập:
 
 Chưa tạo: Company, Application, Notification, Search, Gateway.
 
+Frontend `frontend/` (Next.js 16, React 19, TypeScript, Tailwind 4) hiện có slice public:
+danh sách + bộ lọc + phân trang + chi tiết job, SSR từ `job-service`.
+
 ## 2. Sơ đồ runtime
 
 ```text
@@ -105,6 +108,7 @@ Không tạo lớp rỗng: chỉ tách khi có trách nhiệm thực.
 | Redis | chưa (rate limit in-memory) |
 | RabbitMQ | chưa (projection dùng REST + outbox) |
 | Observability (metrics/tracing) | chưa |
+| Frontend Next.js (public slice) | có |
 
 Nguyên tắc: chỉ thêm khi có lý do vận hành/nghiệp vụ rõ ràng.
 

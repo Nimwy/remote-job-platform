@@ -191,3 +191,11 @@
 - Chạy nightly + manual (`workflow_dispatch`), không chạy mỗi PR vì build image chậm.
 - Mỗi lần chạy tạo HR/job mới (timestamp) để không xung đột; cuối script dọn job và khoá HR.
 - **Quy ước phát hiện qua e2e**: payload REST giữa service phải dùng `snake_case`; record gửi đi cần `@JsonProperty` tường minh và có test serialize (xem `JobServiceProjectionClientTest`).
+
+## D-026 — Frontend slice 1: Next.js + same-origin rewrites
+- Frontend mới trong `frontend/`, cùng stack với dự án Python: Next.js 16, React 19, TypeScript, Tailwind 4.
+- Slice 1 chỉ public: danh sách (lọc/phân trang) + chi tiết, SSR.
+- Server component fetch trực tiếp `API_INTERNAL_URL`; browser dùng `/api/...` qua `next.config.ts` rewrites.
+  Nhờ vậy cookie HttpOnly same-origin, không cần CORS ở dev, CSRF origin check thấy `localhost:3000`.
+- Không dùng TanStack Query/RHF/Zod ở slice 1 vì chưa có form/client mutation; thêm khi làm auth/HR.
+- CI thêm job `Frontend` (`npm ci` + `npm run build`).

@@ -20,7 +20,7 @@ A Microservices-based job recruitment platform built with Java and Spring Boot.
 - Google OAuth (authorization code flow)
 - Docker Compose (local), Testcontainers (test), GitHub Actions (CI)
 - Maven Wrapper
-- Frontend (kế hoạch): tái dùng Next.js + React + TypeScript
+- Frontend: Next.js 16 + React 19 + TypeScript + Tailwind CSS 4 (public slice)
 
 ## Chạy nhanh bằng Docker Compose
 
@@ -38,6 +38,18 @@ curl -s http://localhost:8081/api/auth/jwks
 ```
 
 Chi tiết biến môi trường, migration, reset dữ liệu, xử lý sự cố: xem [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
+
+## Frontend
+
+```bash
+cd frontend
+cp .env.example .env.local
+npm install
+npm run dev        # http://localhost:3000
+```
+
+Slice hiện tại: danh sách việc làm (lọc/phân trang) + trang chi tiết, SSR từ `job-service`.
+Chi tiết: [`frontend/README.md`](frontend/README.md).
 
 ## Chạy test
 
