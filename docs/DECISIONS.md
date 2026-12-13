@@ -308,3 +308,10 @@
 - JobCard/job detail link category và tag; tag dùng `tag_slugs` để link đúng slug.
 - Sitemap phát URL category/tag cho cả `vi` và `en`.
 - `Pagination` nhận `basePath` để dùng lại ngoài trang chủ.
+
+## D-039 — Trang HR profile
+- Thêm `/[locale]/hr/profile` dùng `GET/PATCH /api/hr/profile` (auth-service).
+- Hỗ trợ `name`, `company_name`, `avatar`, và full snapshot contacts (`email|phone|zalo|telegram|linkedin`).
+- Validate trùng channel ở client; backend vẫn là nguồn kiểm tra cuối.
+- Lưu xong `router.refresh`, hiển thị trạng thái; thay đổi đi qua outbox sync sang Job Service.
+- Next rewrite `/api/hr/profile` đã có từ bước 18 nên PATCH same-origin hoạt động.

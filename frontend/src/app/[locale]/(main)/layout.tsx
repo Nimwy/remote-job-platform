@@ -29,9 +29,14 @@ export default async function MainLayout({ children }: { children: React.ReactNo
             {user ? (
               <>
                 {user.role === "hr" ? (
-                  <Link href="/hr" className="hover:text-slate-900">
-                    {t("hr")}
-                  </Link>
+                  <>
+                    <Link href="/hr" className="hover:text-slate-900">
+                      {t("hr")}
+                    </Link>
+                    <Link href="/hr/profile" className="hover:text-slate-900">
+                      {t("profile")}
+                    </Link>
+                  </>
                 ) : null}
                 {user.role === "admin" ? (
                   <Link href="/admin" className="hover:text-slate-900">

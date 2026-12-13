@@ -3,8 +3,10 @@ import type {
   AdminUser,
   ApiErrorBody,
   CatalogCategory,
+  ContactInfo,
   CurrentUser,
   HrJob,
+  HrProfile,
   HrStats,
   JobDetail,
   JobListItem,
@@ -161,6 +163,21 @@ export function getMe(cookie?: string): Promise<CurrentUser> {
 }
 
 // --- HR ---
+
+export type HrProfileInput = {
+  name?: string;
+  company_name?: string;
+  avatar?: string | null;
+  contacts?: ContactInfo[];
+};
+
+export function getHrProfile(cookie?: string): Promise<HrProfile> {
+  return serverGetAuth<HrProfile>("/api/hr/profile", cookie);
+}
+
+export function updateHrProfile(input: HrProfileInput): Promise<HrProfile> {
+  return clientSend<HrProfile>("PATCH", "/api/hr/profile", input);
+}
 
 export function getHrJobs(
   cookie: string,

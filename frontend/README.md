@@ -75,6 +75,7 @@ Tất cả route có prefix locale: `/vi/...` (mặc định) và `/en/...`; `/`
 | `/[locale]/hr` | dashboard HR: thống kê + danh sách tin |
 | `/[locale]/hr/jobs/new` | tạo tin (nháp) |
 | `/[locale]/hr/jobs/[id]/edit` | sửa tin |
+| `/[locale]/hr/profile` | hồ sơ HR + kênh liên hệ |
 | `/[locale]/admin` | dashboard quản trị |
 | `/[locale]/admin/hr` | duyệt/khoá HR |
 | `/[locale]/admin/jobs` | kiểm duyệt tin |
@@ -106,8 +107,8 @@ Chi tiết: `docs/TESTING.md` mục 12.
 
 ## Slice tiếp theo
 
-- Trang HR profile.
 - UX/SEO parity nhỏ (`validThrough`, `/jobs`, `/admin/pending`).
+- Frontend unit tests (Vitest).
 - TanStack Query + React Hook Form + Zod khi form/cache phức tạp hơn.
 
 ## Docker (production)

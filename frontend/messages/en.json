@@ -293,5 +293,35 @@
     "emptyHint": "Check back later or browse all jobs.",
     "resultCount": "{count} jobs",
     "loadError": "Could not load the job list"
+  },
+  "profile": {
+    "title": "HR profile",
+    "subtitle": "Update your company details and the contact channels shown on job posts.",
+    "name": "Full name",
+    "company": "Company",
+    "avatar": "Avatar URL",
+    "avatarHint": "Paste an image URL, or leave empty.",
+    "contacts": "Contact channels",
+    "contactHint": "One value per channel; saving replaces the whole list.",
+    "channel": "Channel",
+    "value": "Value",
+    "addContact": "Add contact channel",
+    "remove": "Remove",
+    "save": "Save profile",
+    "saving": "Saving...",
+    "saved": "Profile saved",
+    "saveFailed": "Could not save the profile",
+    "duplicateChannel": "Duplicate channel",
+    "noContacts": "No contact channels yet.",
+    "note": "Changes are synced to Job Service before appearing publicly.",
+    "channels": {
+      "email": "Email",
+      "phone": "Phone",
+      "zalo": "Zalo",
+      "telegram": "Telegram",
+      "linkedin": "LinkedIn"
+    },
+    "back": "← Back to HR area",
+    "loadError": "Could not load the profile"
   }
 }

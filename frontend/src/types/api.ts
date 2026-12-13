@@ -62,6 +62,17 @@ export type ApiErrorBody = {
   };
 };
 
+export type HrProfile = {
+  id: number;
+  name: string;
+  email: string;
+  company_name: string | null;
+  avatar: string | null;
+  status: string;
+  profile_version: number;
+  contacts: ContactInfo[];
+};
+
 export type CurrentUser = {
   id: number;
   role: "hr" | "admin" | string;

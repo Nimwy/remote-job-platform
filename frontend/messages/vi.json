@@ -293,5 +293,35 @@
     "emptyHint": "Thử quay lại sau hoặc xem tất cả việc làm.",
     "resultCount": "{count} việc làm",
     "loadError": "Không tải được danh sách việc làm"
+  },
+  "profile": {
+    "title": "Hồ sơ HR",
+    "subtitle": "Cập nhật thông tin công ty và kênh liên hệ hiển thị trên tin tuyển dụng.",
+    "name": "Họ tên",
+    "company": "Công ty",
+    "avatar": "Ảnh đại diện (URL)",
+    "avatarHint": "Dán URL ảnh; để trống nếu không dùng.",
+    "contacts": "Kênh liên hệ",
+    "contactHint": "Mỗi kênh chỉ một giá trị; lưu sẽ thay thế toàn bộ danh sách.",
+    "channel": "Kênh",
+    "value": "Giá trị",
+    "addContact": "Thêm kênh liên hệ",
+    "remove": "Xoá",
+    "save": "Lưu hồ sơ",
+    "saving": "Đang lưu...",
+    "saved": "Đã lưu hồ sơ",
+    "saveFailed": "Lưu hồ sơ thất bại",
+    "duplicateChannel": "Kênh bị trùng",
+    "noContacts": "Chưa có kênh liên hệ.",
+    "note": "Thay đổi sẽ đồng bộ sang Job Service trước khi hiển thị công khai.",
+    "channels": {
+      "email": "Email",
+      "phone": "Điện thoại",
+      "zalo": "Zalo",
+      "telegram": "Telegram",
+      "linkedin": "LinkedIn"
+    },
+    "back": "← Về khu vực HR",
+    "loadError": "Không tải được hồ sơ"
   }
 }
