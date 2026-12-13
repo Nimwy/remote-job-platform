@@ -280,7 +280,36 @@ Job không thỏa → `404 job.not_found`.
 | 409 | `projection.concurrent_update` | Insert đồng thời |
 | 422 | `validation_error` | Body/field không hợp lệ |
 
-> Chưa triển khai outbox/retry phía Auth Service. Quyết định chi tiết xem `docs/DECISIONS.md`.
+> Outbox + retry phía Auth Service đã triển khai; chi tiết xem `docs/DECISIONS.md`.
+
+## 8a. Internal API — POST /internal/hr-profiles/job-counts
+
+Đếm số job theo danh sách HR, dùng cho `GET /api/admin/users`.
+
+### Auth
+
+- Header `X-Internal-Token`, giống internal sync.
+
+### Body
+
+```json
+{ "hr_user_ids": [2, 3, 99] }
+```
+
+- Tối đa 100 id; id không tồn tại trả count `0`.
+
+### Response 200
+
+```json
+{ "counts": { "2": 5, "3": 0, "99": 0 } }
+```
+
+### Lỗi
+
+| Status | Code | Khi nào |
+|---|---|---|
+| 401 | `internal.unauthorized` | Thiếu/sai internal token |
+| 422 | `validation_error` | Thiếu list hoặc > 100 id |
 
 ## 9. Auth Service — POST /api/auth/register
 
@@ -458,6 +487,7 @@ Response `PagedResponse<AdminUserResponse>`:
       "email": "hr1@example.com",
       "company_name": "Corp One",
       "status": "pending",
+      "job_count": 3,
       "profile_version": 0,
       "projection_sync": null,
       "created_at": "2026-12-08T10:00:00Z"
@@ -470,9 +500,10 @@ Response `PagedResponse<AdminUserResponse>`:
 }
 ```
 
+- `job_count`: số job HR đã đăng, lấy từ Job Service qua internal batch API.
+  `null` khi Job Service không truy cập được (UI hiển thị `—`), không báo sai `0`.
 - `profile_version`: phiên bản projection hiện tại của HR.
 - `projection_sync`: `null` khi chỉ đọc; `"QUEUED"` sau approve/block/unblock.
-- Chưa có `job_count` (dữ liệu thuộc job-service).
 
 ### POST /api/admin/users/{id}/approve
 
@@ -550,6 +581,7 @@ Base path: `/api/hr/profile`. Yêu cầu cookie `access_token` của user `role=
   "name": "HR One",
   "email": "hr1@example.com",
   "company_name": "Corp One",
+  "avatar": "https://cdn.example.com/avatar.png",
   "status": "active",
   "profile_version": 1,
   "contacts": [
@@ -566,6 +598,7 @@ Body (mọi field optional; `contacts` là full snapshot):
 {
   "name": "HR One Updated",
   "company_name": "Corp New",
+  "avatar": "https://cdn.example.com/avatar.png",
   "contacts": [
     { "channel": "email", "value": "hr@corp.vn" },
     { "channel": "phone", "value": "0901234567" }
@@ -577,6 +610,7 @@ Quy tắc:
 
 - `name`: 1–100 ký tự nếu gửi.
 - `company_name`: tối đa 150 ký tự nếu gửi.
+- `avatar`: tối đa 255 ký tự; chuỗi rỗng xoá avatar.
 - `contacts`: tối đa 1 giá trị/kênh; kênh hợp lệ `zalo|telegram|linkedin|phone|email`; value 1–255 ký tự.
 - `contacts` gửi lên **thay thế toàn bộ** contacts cũ (không merge).
 - Nếu dữ liệu thực sự thay đổi: tăng `profile_version`, ghi `projection_outbox`, sync sang Job Service.
@@ -769,7 +803,7 @@ Tương đương `status=pending`.
 
 ### AdminJobResponse
 
-Giống `HrJobResponse` nhưng thêm `company_name` và `hr_user_id`; không có `slug`-based ownership.
+Giống `HrJobResponse` nhưng thêm `company_name` và `hr_id`; không có `slug`-based ownership.
 
 ### Lỗi
 
@@ -790,7 +824,7 @@ Giống `HrJobResponse` nhưng thêm `company_name` và `hr_user_id`; không có
   "total": 4,
   "draft": 1,
   "pending": 1,
-  "approved": 1,
+  "open": 1,
   "rejected": 0,
   "closed": 1,
   "hidden": 0,
@@ -798,7 +832,8 @@ Giống `HrJobResponse` nhưng thêm `company_name` và `hr_user_id`; không có
 }
 ```
 
-- Sửa lỗi parity Python: không còn field `open` luôn bằng 0; dùng `approved` cho job đang mở.
+- `open` = số job `approved` (đang hiển thị). Khác Python ở chỗ giá trị được tính đúng,
+  không còn bug `open` luôn bằng 0.
 - `total` = tổng các trạng thái trên.
 
 ## 20. Job Service — job expiration

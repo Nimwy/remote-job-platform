@@ -9,7 +9,7 @@ public record AdminJobResponse(
         String title,
         String slug,
         String companyName,
-        Long hrUserId,
+        Long hrId,
         CategoryResponse category,
         String jobType,
         String location,

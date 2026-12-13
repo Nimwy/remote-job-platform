@@ -24,7 +24,7 @@ erDiagram
     USERS ||--o| PROJECTION_OUTBOX : queues
 ```
 
-### users (V1, V3, V5, V6)
+### users (V1, V3, V5, V6, V7)
 
 | Cột | Kiểu | Ràng buộc |
 |---|---|---|
@@ -35,6 +35,7 @@ erDiagram
 | password_hash | VARCHAR(255) | NULL (NULL khi tạo bằng Google) |
 | google_id | VARCHAR(255) | NULL, unique index có điều kiện |
 | company_name | VARCHAR(150) | NULL |
+| avatar | VARCHAR(255) | NULL |
 | status | VARCHAR(20) | NOT NULL, CHECK `PENDING|ACTIVE|BLOCKING|BLOCKED|UNBLOCKING` |
 | profile_version | BIGINT | NOT NULL, default 0 |
 | created_at / updated_at | TIMESTAMPTZ | NOT NULL |

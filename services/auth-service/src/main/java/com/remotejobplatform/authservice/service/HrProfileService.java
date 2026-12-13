@@ -82,6 +82,18 @@ public class HrProfileService {
             }
         }
 
+        if (request.avatar() != null) {
+            String avatar = request.avatar().trim();
+            if (avatar.length() > 255) {
+                throw new ApiException(422, "validation_error", "avatar tối đa 255 ký tự");
+            }
+            String normalized = avatar.isEmpty() ? null : avatar;
+            if (normalized == null ? user.getAvatar() != null : !normalized.equals(user.getAvatar())) {
+                user.setAvatar(normalized);
+                changed = true;
+            }
+        }
+
         if (request.contacts() != null) {
             List<UserContact> normalized = normalizeContacts(user, request.contacts());
             if (shouldReplace(user.getContacts(), normalized)) {
@@ -163,6 +175,7 @@ public class HrProfileService {
                 user.getName(),
                 user.getEmail(),
                 user.getCompanyName(),
+                user.getAvatar(),
                 user.getStatus().name().toLowerCase(Locale.ROOT),
                 user.getProfileVersion(),
                 contacts

@@ -200,6 +200,7 @@ public class AuthService {
                 user.getName(),
                 user.getEmail(),
                 user.getCompanyName(),
+                user.getAvatar(),
                 user.getStatus().name().toLowerCase(Locale.ROOT),
                 user.getCreatedAt()
         );

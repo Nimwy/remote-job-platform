@@ -77,7 +77,7 @@ export function AdminJobsTable({ jobs }: { jobs: AdminJob[] }) {
                     {job.title}
                   </a>
                   <p className="mt-1 text-xs text-slate-500">
-                    {job.company_name} · HR #{job.hr_user_id} · {job.category.name} ·{" "}
+                    {job.company_name} · HR #{job.hr_id} · {job.category.name} ·{" "}
                     {formatDate(job.created_at)}
                   </p>
                   {job.rejection_reason ? (

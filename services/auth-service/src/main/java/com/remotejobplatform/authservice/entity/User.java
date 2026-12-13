@@ -67,6 +67,9 @@ public class User {
     @Column(name = "company_name", length = 150)
     private String companyName;
 
+    @Column(name = "avatar", length = 255)
+    private String avatar;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 20)
     private Status status;
@@ -126,6 +129,14 @@ public class User {
 
     public String getCompanyName() {
         return companyName;
+    }
+
+    public String getAvatar() {
+        return avatar;
+    }
+
+    public void setAvatar(String avatar) {
+        this.avatar = avatar;
     }
 
     public Status getStatus() {

@@ -59,6 +59,8 @@ Job Service read/sync + Auth Service register/login/refresh/admin/projection out
   no default error details
 - Observability: Micrometer Prometheus metrics, business counters, Prometheus + Grafana compose
   profile, provisioned dashboard and alert rules
+- Contract parity: `avatar`, admin `job_count` (internal batch API), `open` HR stat, `hr_id`;
+  Nginx route `/api/hr/profile` → auth-service
 - Auth Service rate limiting for login/register/refresh/change-password
 - `POST /api/auth/change-password` with session revocation
 - `infrastructure/docker-compose.yml`: PostgreSQL + auth-service + job-service with healthchecks

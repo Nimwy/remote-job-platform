@@ -24,6 +24,7 @@ public final class HrProfileDtos {
             String name,
             String email,
             String companyName,
+            String avatar,
             String status,
             long profileVersion,
             List<ContactItem> contacts
@@ -33,6 +34,7 @@ public final class HrProfileDtos {
     public record HrProfileUpdateRequest(
             String name,
             String companyName,
+            String avatar,
             List<ContactInput> contacts
     ) {
     }

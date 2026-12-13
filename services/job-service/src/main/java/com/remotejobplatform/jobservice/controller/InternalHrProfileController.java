@@ -1,9 +1,5 @@
 package com.remotejobplatform.jobservice.controller;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -13,7 +9,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.remotejobplatform.jobservice.dto.HrProfileSyncRequest;
 import com.remotejobplatform.jobservice.dto.HrProfileSyncResponse;
-import com.remotejobplatform.jobservice.exception.ApiException;
+import com.remotejobplatform.jobservice.security.InternalTokenVerifier;
 import com.remotejobplatform.jobservice.service.HrProfileSyncService;
 
 @RestController
@@ -21,34 +17,19 @@ import com.remotejobplatform.jobservice.service.HrProfileSyncService;
 public class InternalHrProfileController {
 
     private final HrProfileSyncService hrProfileSyncService;
-    private final String internalToken;
+    private final InternalTokenVerifier internalTokenVerifier;
 
     public InternalHrProfileController(HrProfileSyncService hrProfileSyncService,
-                                       @Value("${app.internal-token:}") String internalToken) {
+                                       InternalTokenVerifier internalTokenVerifier) {
         this.hrProfileSyncService = hrProfileSyncService;
-        this.internalToken = internalToken;
+        this.internalTokenVerifier = internalTokenVerifier;
     }
 
     @PutMapping("/{hrUserId}")
     public HrProfileSyncResponse sync(@PathVariable Long hrUserId,
                                       @RequestHeader(value = "X-Internal-Token", required = false) String token,
                                       @RequestBody HrProfileSyncRequest request) {
-        if (!isAuthorized(token)) {
-            throw new ApiException(401, "internal.unauthorized", "Unauthorized");
-        }
+        internalTokenVerifier.requireAuthorized(token);
         return hrProfileSyncService.sync(hrUserId, request);
-    }
-
-    /**
-     * So sánh constant-time để không rò rỉ thông tin qua thời gian phản hồi.
-     * Token rỗng ở cấu hình thì luôn từ chối.
-     */
-    private boolean isAuthorized(String token) {
-        if (internalToken == null || internalToken.isBlank() || token == null) {
-            return false;
-        }
-        return MessageDigest.isEqual(
-                internalToken.getBytes(StandardCharsets.UTF_8),
-                token.getBytes(StandardCharsets.UTF_8));
     }
 }

@@ -48,6 +48,7 @@ class HrProfileIntegrationTest extends AbstractAuthIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.email").value("hr1@example.com"))
                 .andExpect(jsonPath("$.company_name").value("Corp One"))
+                .andExpect(jsonPath("$.avatar").doesNotExist())
                 .andExpect(jsonPath("$.status").value("active"))
                 .andExpect(jsonPath("$.profile_version").value(0))
                 .andExpect(jsonPath("$.contacts.length()").value(0));
@@ -63,6 +64,7 @@ class HrProfileIntegrationTest extends AbstractAuthIntegrationTest {
                                 {
                                   "name": "HR One Updated",
                                   "company_name": "Corp New",
+                                  "avatar": "https://cdn.example.com/avatar.png",
                                   "contacts": [
                                     { "channel": "email", "value": "hr@corp.vn" },
                                     { "channel": "phone", "value": "0901234567" }
@@ -72,6 +74,7 @@ class HrProfileIntegrationTest extends AbstractAuthIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.name").value("HR One Updated"))
                 .andExpect(jsonPath("$.company_name").value("Corp New"))
+                .andExpect(jsonPath("$.avatar").value("https://cdn.example.com/avatar.png"))
                 .andExpect(jsonPath("$.profile_version").value(1))
                 .andExpect(jsonPath("$.contacts.length()").value(2));
 

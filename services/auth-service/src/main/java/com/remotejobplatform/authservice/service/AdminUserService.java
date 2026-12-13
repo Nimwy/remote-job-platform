@@ -1,6 +1,8 @@
 package com.remotejobplatform.authservice.service;
 
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -9,6 +11,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.remotejobplatform.authservice.client.JobServiceProjectionClient;
 import com.remotejobplatform.authservice.dto.AdminActionResult;
 import com.remotejobplatform.authservice.dto.AdminUserResponse;
 import com.remotejobplatform.authservice.dto.PagedResponse;
@@ -24,13 +27,16 @@ public class AdminUserService {
     private final UserRepository userRepository;
     private final RefreshTokenService refreshTokenService;
     private final ProjectionSyncService projectionSyncService;
+    private final JobServiceProjectionClient jobServiceClient;
 
     public AdminUserService(UserRepository userRepository,
                             RefreshTokenService refreshTokenService,
-                            ProjectionSyncService projectionSyncService) {
+                            ProjectionSyncService projectionSyncService,
+                            JobServiceProjectionClient jobServiceClient) {
         this.userRepository = userRepository;
         this.refreshTokenService = refreshTokenService;
         this.projectionSyncService = projectionSyncService;
+        this.jobServiceClient = jobServiceClient;
     }
 
     @Transactional(readOnly = true)
@@ -51,7 +57,15 @@ public class AdminUserService {
                 statusFilter,
                 pageable
         );
-        return PagedResponse.from(users.map(user -> toResponse(user, null)));
+
+        List<Long> userIds = users.getContent().stream().map(User::getId).toList();
+        Map<Long, Long> counts = jobServiceClient.fetchJobCounts(userIds);
+
+        return PagedResponse.from(users.map(user -> toResponse(
+                user,
+                null,
+                counts == null ? null : counts.get(user.getId())
+        )));
     }
 
     @Transactional
@@ -66,7 +80,7 @@ public class AdminUserService {
         long version = user.nextProfileVersion();
         projectionSyncService.recordPendingAndScheduleAfterCommit(user, version, "ACTIVE");
 
-        return new AdminActionResult(toResponse(user, PROJECTION_QUEUED), true);
+        return new AdminActionResult(toResponse(user, PROJECTION_QUEUED, jobCount(user.getId())), true);
     }
 
     /**
@@ -78,7 +92,7 @@ public class AdminUserService {
         User user = getHrUser(userId);
 
         if (user.getStatus() == User.Status.BLOCKED || user.getStatus() == User.Status.BLOCKING) {
-            return new AdminActionResult(toResponse(user, PROJECTION_QUEUED), true);
+            return new AdminActionResult(toResponse(user, PROJECTION_QUEUED, jobCount(user.getId())), true);
         }
         if (user.getStatus() != User.Status.ACTIVE && user.getStatus() != User.Status.UNBLOCKING) {
             throw new ApiException(400, "user.cannot_block", "Không thể khoá tài khoản ở trạng thái hiện tại");
@@ -90,7 +104,7 @@ public class AdminUserService {
         long version = user.nextProfileVersion();
         projectionSyncService.recordPendingAndScheduleAfterCommit(user, version, "BLOCKED");
 
-        return new AdminActionResult(toResponse(user, PROJECTION_QUEUED), true);
+        return new AdminActionResult(toResponse(user, PROJECTION_QUEUED, jobCount(user.getId())), true);
     }
 
     /**
@@ -102,7 +116,7 @@ public class AdminUserService {
         User user = getHrUser(userId);
 
         if (user.getStatus() == User.Status.ACTIVE) {
-            return new AdminActionResult(toResponse(user, null), false);
+            return new AdminActionResult(toResponse(user, null, jobCount(user.getId())), false);
         }
         if (user.getStatus() != User.Status.BLOCKED && user.getStatus() != User.Status.BLOCKING) {
             throw new ApiException(400, "user.only_blocked_can_unblock", "Chỉ tài khoản blocked mới được mở khoá");
@@ -112,7 +126,7 @@ public class AdminUserService {
         long version = user.nextProfileVersion();
         projectionSyncService.recordPendingAndScheduleAfterCommit(user, version, "ACTIVE");
 
-        return new AdminActionResult(toResponse(user, PROJECTION_QUEUED), true);
+        return new AdminActionResult(toResponse(user, PROJECTION_QUEUED, jobCount(user.getId())), true);
     }
 
     private User getHrUser(Long userId) {
@@ -142,13 +156,19 @@ public class AdminUserService {
         }
     }
 
-    private AdminUserResponse toResponse(User user, String projectionSync) {
+    private Long jobCount(Long userId) {
+        Map<Long, Long> counts = jobServiceClient.fetchJobCounts(List.of(userId));
+        return counts == null ? null : counts.getOrDefault(userId, 0L);
+    }
+
+    private AdminUserResponse toResponse(User user, String projectionSync, Long jobCount) {
         return new AdminUserResponse(
                 user.getId(),
                 user.getName(),
                 user.getEmail(),
                 user.getCompanyName(),
                 user.getStatus().name().toLowerCase(Locale.ROOT),
+                jobCount,
                 user.getProfileVersion(),
                 projectionSync,
                 user.getCreatedAt()

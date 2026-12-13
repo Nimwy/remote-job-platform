@@ -70,7 +70,7 @@ class AdminJobApiIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("approved"))
                 .andExpect(jsonPath("$.company_name").value("Corp"))
-                .andExpect(jsonPath("$.hr_user_id").value(HR_ID));
+                .andExpect(jsonPath("$.hr_id").value(HR_ID));
 
         mockMvc.perform(post("/api/admin/jobs/{id}/approve", jobId).cookie(adminCookie()))
                 .andExpect(status().isBadRequest())
@@ -188,7 +188,7 @@ class AdminJobApiIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.total").value(4))
                 .andExpect(jsonPath("$.draft").value(1))
                 .andExpect(jsonPath("$.pending").value(1))
-                .andExpect(jsonPath("$.approved").value(1))
+                .andExpect(jsonPath("$.open").value(1))
                 .andExpect(jsonPath("$.closed").value(1))
                 .andExpect(jsonPath("$.rejected").value(0))
                 .andExpect(jsonPath("$.hidden").value(0))

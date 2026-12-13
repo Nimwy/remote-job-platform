@@ -66,6 +66,11 @@ server {
         include /etc/nginx/conf.d/proxy_common.inc;
     }
 
+    location /api/hr/profile {
+        proxy_pass http://auth_service;
+        include /etc/nginx/conf.d/proxy_common.inc;
+    }
+
     location /api/ {
         proxy_pass http://job_service;
         include /etc/nginx/conf.d/proxy_common.inc;

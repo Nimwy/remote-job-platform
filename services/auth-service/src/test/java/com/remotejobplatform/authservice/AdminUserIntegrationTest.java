@@ -1,6 +1,7 @@
 package com.remotejobplatform.authservice;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -50,7 +51,8 @@ class AdminUserIntegrationTest extends AbstractAuthIntegrationTest {
                 .andExpect(jsonPath("$.total").value(2))
                 .andExpect(jsonPath("$.page").value(1))
                 .andExpect(jsonPath("$.page_size").value(20))
-                .andExpect(jsonPath("$.total_pages").value(1));
+                .andExpect(jsonPath("$.total_pages").value(1))
+                .andExpect(jsonPath("$.items[0].job_count").value(nullValue()));
 
         mockMvc.perform(get("/api/admin/users").param("status", "pending").cookie(admin))
                 .andExpect(status().isOk())

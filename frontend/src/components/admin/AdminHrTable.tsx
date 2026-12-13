@@ -66,6 +66,7 @@ export function AdminHrTable({ users }: { users: AdminUser[] }) {
           <thead className="bg-slate-50 text-xs uppercase text-slate-500">
             <tr>
               <th className="px-4 py-3">HR</th>
+              <th className="px-4 py-3 text-right">Số tin</th>
               <th className="px-4 py-3">Trạng thái</th>
               <th className="px-4 py-3 text-right">Thao tác</th>
             </tr>
@@ -79,8 +80,11 @@ export function AdminHrTable({ users }: { users: AdminUser[] }) {
                     <p className="font-medium text-slate-900">{user.name}</p>
                     <p className="text-xs text-slate-500">{user.email}</p>
                     <p className="text-xs text-slate-500">
-                      {user.company_name ?? "Chưa có công ty"} · v{user.profile_version}
+                      {user.company_name ?? "Chưa có công ty"}
                     </p>
+                  </td>
+                  <td className="px-4 py-3 text-right font-medium text-slate-800">
+                    {user.job_count ?? "—"}
                   </td>
                   <td className="px-4 py-3">
                     <span

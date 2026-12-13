@@ -68,6 +68,7 @@ export type CurrentUser = {
   name: string;
   email: string;
   company_name: string | null;
+  avatar: string | null;
   status: "pending" | "active" | "blocking" | "blocked" | "unblocking" | string;
   created_at: string;
 };
@@ -98,7 +99,7 @@ export type HrStats = {
   total: number;
   draft: number;
   pending: number;
-  approved: number;
+  open: number;
   rejected: number;
   closed: number;
   hidden: number;
@@ -111,6 +112,7 @@ export type AdminUser = {
   email: string;
   company_name: string | null;
   status: string;
+  job_count: number | null;
   profile_version: number;
   projection_sync: string | null;
   created_at: string;
@@ -121,7 +123,7 @@ export type AdminJob = {
   title: string;
   slug: string;
   company_name: string;
-  hr_user_id: number;
+  hr_id: number;
   category: Category;
   job_type: string;
   location: string | null;

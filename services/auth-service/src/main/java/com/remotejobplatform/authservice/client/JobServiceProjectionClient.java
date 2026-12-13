@@ -72,6 +72,48 @@ public class JobServiceProjectionClient {
         }
     }
 
+    /**
+     * Lấy số job theo HR từ Job Service. Trả về null khi không gọi được
+     * để caller hiển thị "không xác định" thay vì báo sai số 0.
+     */
+    public Map<Long, Long> fetchJobCounts(List<Long> hrUserIds) {
+        if (!isConfigured()) {
+            log.warn("Job counts skipped: app.internal-token is empty");
+            return null;
+        }
+        if (hrUserIds == null || hrUserIds.isEmpty()) {
+            return Map.of();
+        }
+
+        try {
+            JobCountsResponse response = restClient.post()
+                    .uri("/internal/hr-profiles/job-counts")
+                    .header("X-Internal-Token", internalToken)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(new JobCountsPayload(hrUserIds))
+                    .retrieve()
+                    .body(JobCountsResponse.class);
+            return response == null || response.counts() == null ? Map.of() : response.counts();
+        } catch (RestClientResponseException ex) {
+            log.warn("Job counts rejected status={} body={}",
+                    ex.getStatusCode().value(), ex.getResponseBodyAsString());
+            return null;
+        } catch (RuntimeException ex) {
+            log.warn("Job counts unreachable: {}", ex.getMessage());
+            return null;
+        }
+    }
+
+    public record JobCountsPayload(
+            @JsonProperty("hr_user_ids") List<Long> hrUserIds
+    ) {
+    }
+
+    public record JobCountsResponse(
+            Map<Long, Long> counts
+    ) {
+    }
+
     public record ProjectionPayload(
             @JsonProperty("profile_version") long profileVersion,
             @JsonProperty("company_name") String companyName,

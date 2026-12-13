@@ -49,6 +49,7 @@ public final class AuthDtos {
             String name,
             String email,
             String companyName,
+            String avatar,
             String status,
             Instant createdAt
     ) {

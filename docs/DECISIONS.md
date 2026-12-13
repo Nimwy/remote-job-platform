@@ -280,3 +280,13 @@
 - Alert rules nằm trong Prometheus; chưa thêm Alertmanager — trạng thái alert xem trên Prometheus/Grafana.
 - Distributed tracing (OpenTelemetry → Tempo/Jaeger) tách bước riêng: cần collector và lan truyền
   context qua HTTP client; hiện đã có `X-Request-Id` để correlate log.
+
+## D-036 — Contract parity: avatar, job_count, open, hr_id
+- Thêm `avatar` (users/HR profile) để khớp API gốc.
+- `GET /api/admin/users` trả `job_count` lấy từ internal batch API của Job Service.
+  Job Service không truy cập được → `null` (UI hiển thị `—`), không trả `0` sai.
+- `HrStatsResponse` dùng lại tên `open` của Python nhưng tính đúng số job `approved`
+  (không lặp lại bug `open` luôn bằng 0).
+- `AdminJobResponse.hr_user_id` đổi thành `hr_id` cho khớp contract gốc.
+- Nginx thêm route `/api/hr/profile` → auth-service (trước đây rơi vào job-service 404),
+  trong khi `/api/hr/jobs**` vẫn đi job-service.

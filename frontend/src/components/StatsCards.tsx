@@ -2,7 +2,7 @@ import type { HrStats } from "@/types/api";
 
 const ITEMS: { key: keyof HrStats; label: string; accent: string }[] = [
   { key: "total", label: "Tổng tin", accent: "text-slate-900" },
-  { key: "approved", label: "Đang hiển thị", accent: "text-green-700" },
+  { key: "open", label: "Đang hiển thị", accent: "text-green-700" },
   { key: "pending", label: "Chờ duyệt", accent: "text-amber-700" },
   { key: "draft", label: "Nháp", accent: "text-slate-600" },
   { key: "rejected", label: "Bị từ chối", accent: "text-red-700" },

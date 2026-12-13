@@ -1,6 +1,7 @@
 package com.remotejobplatform.jobservice.repository;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -31,6 +32,14 @@ public interface JobRepository extends JpaRepository<Job, Long>, JpaSpecificatio
     List<String> findAllSlugs();
 
     long countByHrProfileHrUserIdAndStatus(Long hrUserId, JobStatus status);
+
+    @Query("""
+            select j.hrProfile.hrUserId, count(j)
+              from Job j
+             where j.hrProfile.hrUserId in :hrUserIds
+             group by j.hrProfile.hrUserId
+            """)
+    List<Object[]> countByHrUserIds(@Param("hrUserIds") Collection<Long> hrUserIds);
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
