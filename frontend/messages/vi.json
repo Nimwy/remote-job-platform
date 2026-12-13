@@ -1,0 +1,115 @@
+{
+  "nav": {
+    "siteName": "Remote Job Platform",
+    "jobs": "Việc làm",
+    "hr": "Khu vực HR",
+    "admin": "Quản trị",
+    "login": "Đăng nhập",
+    "register": "Đăng ký HR",
+    "logout": "Đăng xuất",
+    "postJob": "Đăng tin",
+    "profile": "Hồ sơ"
+  },
+  "footer": {
+    "tagline": "Remote Job Platform — Java/Spring Boot microservices"
+  },
+  "metadata": {
+    "siteTitle": "Remote Job Platform — Việc làm IT remote",
+    "siteDescription": "Tìm việc làm IT remote cho thị trường Việt Nam: lọc theo danh mục, tag, loại hình, lương và múi giờ."
+  },
+  "home": {
+    "title": "Việc làm IT remote",
+    "subtitle": "Tìm việc làm remote cho người Việt Nam, lọc theo danh mục, tag, lương và múi giờ.",
+    "loadError": "Không tải được danh sách việc làm",
+    "empty": "Chưa có tin tuyển dụng nào phù hợp.",
+    "emptyHint": "Thử xoá bộ lọc hoặc quay lại sau.",
+    "resultCount": "Tìm thấy {count} việc làm",
+    "loadErrorHint": "Kiểm tra job-service đang chạy và API_INTERNAL_URL đúng."
+  },
+  "filters": {
+    "keyword": "Từ khoá",
+    "keywordPlaceholder": "React, Java, ...",
+    "category": "Danh mục",
+    "allCategories": "Tất cả danh mục",
+    "jobType": "Loại hình",
+    "location": "Địa điểm",
+    "locationPlaceholder": "Vietnam",
+    "salaryMin": "Lương từ",
+    "salaryMax": "Lương tới",
+    "timezone": "Múi giờ",
+    "timezonePlaceholder": "UTC+7",
+    "tags": "Tag (cách nhau bằng dấu phẩy)",
+    "tagsPlaceholder": "react,java",
+    "search": "Tìm việc",
+    "clear": "Xoá bộ lọc"
+  },
+  "jobType": {
+    "all": "Tất cả loại hình",
+    "fulltime": "Full-time",
+    "parttime": "Part-time",
+    "freelance": "Freelance",
+    "contract": "Hợp đồng"
+  },
+  "jobCard": {
+    "postedOn": "Đăng ngày"
+  },
+  "jobDetail": {
+    "back": "← Về danh sách việc làm",
+    "notFoundTitle": "Không tìm thấy việc làm",
+    "notFoundFallback": "Tin tuyển dụng không tồn tại hoặc không còn công khai.",
+    "legacyUrl": "URL cũ dạng /jobs/<id> vẫn dùng được; URL chuẩn là",
+    "category": "Danh mục",
+    "salary": "Lương",
+    "location": "Địa điểm",
+    "timezone": "Múi giờ",
+    "postedAt": "Ngày đăng",
+    "expiresAt": "Hạn nộp",
+    "noExpiry": "Không có",
+    "unknown": "Không xác định",
+    "description": "Mô tả công việc",
+    "requirements": "Yêu cầu",
+    "contact": "Liên hệ",
+    "noContact": "HR chưa công khai kênh liên hệ. Vui lòng quay lại sau.",
+    "viewsNote": "{views} lượt xem · Nền tảng không nhận CV, vui lòng liên hệ trực tiếp HR.",
+    "contactEmail": "Email",
+    "contactPhone": "Điện thoại",
+    "contactZalo": "Zalo",
+    "contactTelegram": "Telegram",
+    "contactLinkedin": "LinkedIn"
+  },
+  "pagination": {
+    "previous": "← Trang trước",
+    "next": "Trang sau →",
+    "page": "Trang {page} / {total}"
+  },
+  "auth": {
+    "loginTitle": "Đăng nhập",
+    "loginSubtitle": "Đăng nhập để đăng tin tuyển dụng remote",
+    "registerTitle": "Đăng ký tài khoản HR",
+    "registerSubtitle": "Tạo tài khoản để đăng tin tuyển dụng remote",
+    "email": "Email",
+    "password": "Mật khẩu",
+    "passwordHint": "Mật khẩu (tối thiểu 8 ký tự)",
+    "name": "Họ tên",
+    "company": "Công ty",
+    "loginButton": "Đăng nhập",
+    "loggingIn": "Đang đăng nhập...",
+    "googleLogin": "Đăng nhập bằng Google",
+    "registerButton": "Đăng ký tài khoản HR",
+    "registering": "Đang gửi...",
+    "successTitle": "Đăng ký thành công",
+    "successBody": "Tài khoản HR đang chờ Admin duyệt. Bạn có thể đăng nhập ngay, nhưng chỉ dùng được chức năng đăng tin sau khi được duyệt.",
+    "goToLogin": "Đi tới đăng nhập",
+    "noAccount": "Chưa có tài khoản?",
+    "registerNow": "Đăng ký ngay",
+    "haveAccount": "Đã có tài khoản?",
+    "loginNow": "Đăng nhập",
+    "loginNote": "Dành cho HR và Admin. Người tìm việc không cần tài khoản.",
+    "registerNote": "Tài khoản mới cần Admin duyệt trước khi đăng tin."
+  },
+  "errors": {
+    "unknown": "Đã xảy ra lỗi không xác định",
+    "loginFailed": "Đăng nhập thất bại",
+    "registerFailed": "Đăng ký thất bại"
+  }
+}

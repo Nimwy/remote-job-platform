@@ -1,3 +1,6 @@
+import { getTranslations } from "next-intl/server";
+
+import { Link } from "@/i18n/navigation";
 import type { CatalogCategory, Tag } from "@/types/api";
 
 type FilterValues = {
@@ -11,15 +14,9 @@ type FilterValues = {
   timezone?: string;
 };
 
-const JOB_TYPES = [
-  { value: "", label: "Tất cả loại hình" },
-  { value: "fulltime", label: "Full-time" },
-  { value: "parttime", label: "Part-time" },
-  { value: "freelance", label: "Freelance" },
-  { value: "contract", label: "Hợp đồng" },
-];
+const JOB_TYPES = ["", "fulltime", "parttime", "freelance", "contract"] as const;
 
-export function FilterBar({
+export async function FilterBar({
   categories,
   tags,
   values,
@@ -28,28 +25,33 @@ export function FilterBar({
   tags: Tag[];
   values: FilterValues;
 }) {
+  const [t, jobType] = await Promise.all([
+    getTranslations("filters"),
+    getTranslations("jobType"),
+  ]);
+
   return (
-    <form method="get" action="/" className="rounded-xl border border-slate-200 bg-white p-4">
+    <form method="get" className="rounded-xl border border-slate-200 bg-white p-4">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <label className="flex flex-col gap-1 text-sm">
-          <span className="text-slate-600">Từ khoá</span>
+          <span className="text-slate-600">{t("keyword")}</span>
           <input
             type="search"
             name="q"
             defaultValue={values.q ?? ""}
-            placeholder="React, Java, ..."
+            placeholder={t("keywordPlaceholder")}
             className="rounded-lg border border-slate-300 px-3 py-2"
           />
         </label>
 
         <label className="flex flex-col gap-1 text-sm">
-          <span className="text-slate-600">Danh mục</span>
+          <span className="text-slate-600">{t("category")}</span>
           <select
             name="category"
             defaultValue={values.category ?? ""}
             className="rounded-lg border border-slate-300 px-3 py-2"
           >
-            <option value="">Tất cả danh mục</option>
+            <option value="">{t("allCategories")}</option>
             {categories.map((category) => (
               <option key={category.id} value={category.slug}>
                 {category.name}
@@ -59,33 +61,33 @@ export function FilterBar({
         </label>
 
         <label className="flex flex-col gap-1 text-sm">
-          <span className="text-slate-600">Loại hình</span>
+          <span className="text-slate-600">{t("jobType")}</span>
           <select
             name="job_type"
             defaultValue={values.job_type ?? ""}
             className="rounded-lg border border-slate-300 px-3 py-2"
           >
             {JOB_TYPES.map((type) => (
-              <option key={type.value} value={type.value}>
-                {type.label}
+              <option key={type} value={type}>
+                {type === "" ? jobType("all") : jobType(type)}
               </option>
             ))}
           </select>
         </label>
 
         <label className="flex flex-col gap-1 text-sm">
-          <span className="text-slate-600">Địa điểm</span>
+          <span className="text-slate-600">{t("location")}</span>
           <input
             type="text"
             name="location"
             defaultValue={values.location ?? ""}
-            placeholder="Vietnam"
+            placeholder={t("locationPlaceholder")}
             className="rounded-lg border border-slate-300 px-3 py-2"
           />
         </label>
 
         <label className="flex flex-col gap-1 text-sm">
-          <span className="text-slate-600">Lương từ</span>
+          <span className="text-slate-600">{t("salaryMin")}</span>
           <input
             type="number"
             name="salary_min"
@@ -97,7 +99,7 @@ export function FilterBar({
         </label>
 
         <label className="flex flex-col gap-1 text-sm">
-          <span className="text-slate-600">Lương tới</span>
+          <span className="text-slate-600">{t("salaryMax")}</span>
           <input
             type="number"
             name="salary_max"
@@ -109,23 +111,23 @@ export function FilterBar({
         </label>
 
         <label className="flex flex-col gap-1 text-sm">
-          <span className="text-slate-600">Múi giờ</span>
+          <span className="text-slate-600">{t("timezone")}</span>
           <input
             type="text"
             name="timezone"
             defaultValue={values.timezone ?? ""}
-            placeholder="UTC+7"
+            placeholder={t("timezonePlaceholder")}
             className="rounded-lg border border-slate-300 px-3 py-2"
           />
         </label>
 
         <label className="flex flex-col gap-1 text-sm">
-          <span className="text-slate-600">Tag (cách nhau bằng dấu phẩy)</span>
+          <span className="text-slate-600">{t("tags")}</span>
           <input
             type="text"
             name="tags"
             defaultValue={values.tags ?? ""}
-            placeholder={tags.slice(0, 3).map((tag) => tag.slug).join(",") || "react,java"}
+            placeholder={tags.slice(0, 3).map((tag) => tag.slug).join(",") || t("tagsPlaceholder")}
             className="rounded-lg border border-slate-300 px-3 py-2"
           />
         </label>
@@ -136,11 +138,11 @@ export function FilterBar({
           type="submit"
           className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
         >
-          Tìm việc
+          {t("search")}
         </button>
-        <a href="/" className="text-sm text-slate-600 hover:text-slate-900">
-          Xoá bộ lọc
-        </a>
+        <Link href="/" className="text-sm text-slate-600 hover:text-slate-900">
+          {t("clear")}
+        </Link>
       </div>
     </form>
   );

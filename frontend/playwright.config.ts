@@ -18,7 +18,7 @@ export default defineConfig({
     ? undefined
     : {
         command: "npm run start",
-        url: "http://localhost:3000/login",
+        url: "http://localhost:3000/vi/login",
         reuseExistingServer: true,
         timeout: 120_000,
       },

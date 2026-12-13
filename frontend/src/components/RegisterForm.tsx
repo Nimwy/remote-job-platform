@@ -1,10 +1,14 @@
 "use client";
 
 import { useState } from "react";
+import { useTranslations } from "next-intl";
 
+import { Link } from "@/i18n/navigation";
 import { ApiError, registerHr } from "@/lib/api";
 
 export function RegisterForm() {
+  const t = useTranslations("auth");
+  const tErrors = useTranslations("errors");
   const [form, setForm] = useState({
     name: "",
     email: "",
@@ -34,7 +38,7 @@ export function RegisterForm() {
             : caught.message,
         );
       } else {
-        setError("Đăng ký thất bại");
+        setError(tErrors("registerFailed"));
       }
     } finally {
       setPending(false);
@@ -44,14 +48,11 @@ export function RegisterForm() {
   if (done) {
     return (
       <div className="space-y-3 rounded-xl border border-green-200 bg-green-50 p-5 text-sm text-green-800">
-        <p className="font-medium">Đăng ký thành công</p>
-        <p>
-          Tài khoản HR đang chờ Admin duyệt. Bạn có thể đăng nhập ngay, nhưng chỉ dùng được
-          chức năng đăng tin sau khi được duyệt.
-        </p>
-        <a href="/login" className="inline-block font-medium text-green-900 underline">
-          Đi tới đăng nhập
-        </a>
+        <p className="font-medium">{t("successTitle")}</p>
+        <p>{t("successBody")}</p>
+        <Link href="/login" className="inline-block font-medium text-green-900 underline">
+          {t("goToLogin")}
+        </Link>
       </div>
     );
   }
@@ -59,7 +60,7 @@ export function RegisterForm() {
   return (
     <form onSubmit={onSubmit} className="space-y-4">
       <label className="flex flex-col gap-1 text-sm">
-        <span className="text-slate-600">Họ tên</span>
+        <span className="text-slate-600">{t("name")}</span>
         <input
           id="name"
           name="name"
@@ -72,7 +73,7 @@ export function RegisterForm() {
       </label>
 
       <label className="flex flex-col gap-1 text-sm">
-        <span className="text-slate-600">Email</span>
+        <span className="text-slate-600">{t("email")}</span>
         <input
           id="email"
           name="email"
@@ -85,7 +86,7 @@ export function RegisterForm() {
       </label>
 
       <label className="flex flex-col gap-1 text-sm">
-        <span className="text-slate-600">Mật khẩu (tối thiểu 8 ký tự)</span>
+        <span className="text-slate-600">{t("passwordHint")}</span>
         <input
           id="password"
           name="password"
@@ -100,7 +101,7 @@ export function RegisterForm() {
       </label>
 
       <label className="flex flex-col gap-1 text-sm">
-        <span className="text-slate-600">Công ty</span>
+        <span className="text-slate-600">{t("company")}</span>
         <input
           id="company_name"
           name="company_name"
@@ -123,7 +124,7 @@ export function RegisterForm() {
         disabled={pending}
         className="w-full rounded-lg bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-700 disabled:opacity-60"
       >
-        {pending ? "Đang gửi..." : "Đăng ký tài khoản HR"}
+        {pending ? t("registering") : t("registerButton")}
       </button>
     </form>
   );

@@ -3,7 +3,10 @@ import { expect, test } from "@playwright/test";
 import {
   ADMIN_EMAIL,
   ADMIN_PASSWORD,
+  E2E_LOCALE,
+  escapeRegExp,
   jobPath,
+  lp,
   loginApi,
   seedApprovedJobOnly,
   uniqueSuffix,
@@ -17,13 +20,13 @@ test.describe("Public pages", () => {
     const title = `E2E Public Job ${uniqueSuffix()}`;
     const job = await seedApprovedJobOnly(request, title);
 
-    await page.goto("/");
+    await page.goto(lp("/"));
     const card = page.getByRole("link", { name: title });
     await expect(card).toBeVisible();
-    await expect(card).toHaveAttribute("href", jobPath(job));
+    await expect(card).toHaveAttribute("href", lp(jobPath(job)));
 
     await card.click();
-    await expect(page).toHaveURL(new RegExp(`${jobPath(job).replace(/[/-]/g, (m) => `\\${m}`)}$`));
+    await expect(page).toHaveURL(new RegExp(`${escapeRegExp(lp(jobPath(job)))}$`));
     await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
     await expect(page.getByText("Mô tả công việc", { exact: false }).first()).toBeVisible();
     await expect(page.getByText("Liên hệ", { exact: true })).toBeVisible();
@@ -40,7 +43,7 @@ test.describe("Public pages", () => {
     const title = `E2E Legacy Job ${uniqueSuffix()}`;
     const job = await seedApprovedJobOnly(request, title);
 
-    await page.goto(`/jobs/${job.id}`);
+    await page.goto(lp(`/jobs/${job.id}`));
     await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
     await expect(page.getByText("URL cũ dạng", { exact: false })).toBeVisible();
   });
@@ -52,6 +55,6 @@ test.describe("Public pages", () => {
 
     const robots = await request.get("/robots.txt");
     expect(robots.ok()).toBeTruthy();
-    expect(await robots.text()).toContain("Disallow: /admin");
+    expect(await robots.text()).toContain(`Disallow: /${E2E_LOCALE}/admin`);
   });
 });

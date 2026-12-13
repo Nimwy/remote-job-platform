@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { getLocale } from "next-intl/server";
 
 import { ApiError, getMe } from "@/lib/api";
 import type { CurrentUser } from "@/types/api";
@@ -22,11 +23,17 @@ export async function currentUser(): Promise<CurrentUser | null> {
   }
 }
 
+/** Redirect nội bộ có prefix locale hiện tại. */
+export async function localeRedirect(path: string): Promise<never> {
+  const locale = await getLocale();
+  redirect(`/${locale}${path.startsWith("/") ? path : `/${path}`}`);
+}
+
 /** Bắt buộc đăng nhập; chưa đăng nhập thì về /login. */
 export async function requireUser(next?: string): Promise<CurrentUser> {
   const user = await currentUser();
   if (!user) {
-    redirect(next ? `/login?next=${encodeURIComponent(next)}` : "/login");
+    return localeRedirect(next ? `/login?next=${encodeURIComponent(next)}` : "/login");
   }
   return user;
 }
@@ -35,7 +42,7 @@ export async function requireUser(next?: string): Promise<CurrentUser> {
 export async function requireActiveHr(next?: string): Promise<CurrentUser> {
   const user = await requireUser(next);
   if (user.role !== "hr") {
-    redirect("/hr/not-allowed");
+    return localeRedirect("/hr/not-allowed");
   }
   return user;
 }
@@ -44,7 +51,7 @@ export async function requireActiveHr(next?: string): Promise<CurrentUser> {
 export async function requireAdmin(next?: string): Promise<CurrentUser> {
   const user = await requireUser(next);
   if (user.role !== "admin") {
-    redirect("/admin/not-allowed");
+    return localeRedirect("/admin/not-allowed");
   }
   return user;
 }

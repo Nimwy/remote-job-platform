@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { Link, useRouter } from "@/i18n/navigation";
 import { useState } from "react";
 
 import { ApiError, closeHrJob, deleteHrJob, submitHrJob } from "@/lib/api";
@@ -49,9 +49,9 @@ export function HrJobsTable({ jobs }: { jobs: HrJob[] }) {
     return (
       <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600">
         Chưa có tin tuyển dụng nào.{" "}
-        <a href="/hr/jobs/new" className="font-medium text-blue-700 hover:underline">
+        <Link href="/hr/jobs/new" className="font-medium text-blue-700 hover:underline">
           Đăng tin đầu tiên
-        </a>
+        </Link>
       </div>
     );
   }
@@ -80,9 +80,9 @@ export function HrJobsTable({ jobs }: { jobs: HrJob[] }) {
               return (
                 <tr key={job.id} className="align-top">
                   <td className="px-4 py-3">
-                    <a href={jobPath(job)} className="font-medium text-slate-900 hover:text-blue-700">
+                    <Link href={jobPath(job)} className="font-medium text-slate-900 hover:text-blue-700">
                       {job.title}
-                    </a>
+                    </Link>
                     <p className="mt-1 text-xs text-slate-500">
                       {job.category.name} · {job.location ?? "Không có địa điểm"}
                     </p>
@@ -100,9 +100,9 @@ export function HrJobsTable({ jobs }: { jobs: HrJob[] }) {
                   <td className="px-4 py-3 text-slate-600">{job.views}</td>
                   <td className="px-4 py-3">
                     <div className="flex flex-wrap justify-end gap-3 text-xs">
-                      <a href={`/hr/jobs/${job.id}/edit`} className="text-blue-700 hover:underline">
+                      <Link href={`/hr/jobs/${job.id}/edit`} className="text-blue-700 hover:underline">
                         Sửa
-                      </a>
+                      </Link>
 
                       {(job.status === "draft" || job.status === "rejected") ? (
                         <button

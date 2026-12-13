@@ -5,6 +5,17 @@ export const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? "";
 
 export const apiBase = process.env.E2E_BASE_URL ?? "http://localhost:3000";
 
+export const E2E_LOCALE = process.env.E2E_LOCALE ?? "vi";
+
+/** Thêm prefix locale vào path nội bộ (path "/" → "/vi"). */
+export function lp(path: string): string {
+  return `/${E2E_LOCALE}${path === "/" ? "" : path}`;
+}
+
+export function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 export function uniqueSuffix(): string {
   return `${Date.now()}${Math.floor(Math.random() * 1000)}`;
 }

@@ -1,10 +1,16 @@
-import Link from "next/link";
+import { getTranslations } from "next-intl/server";
 
-import { formatDate, formatSalary, jobTypeLabel } from "@/lib/format";
+import { Link } from "@/i18n/navigation";
+import { formatDate, formatSalary } from "@/lib/format";
 import { jobPath } from "@/lib/jobUrl";
 import type { JobListItem } from "@/types/api";
 
-export function JobCard({ job }: { job: JobListItem }) {
+export async function JobCard({ job }: { job: JobListItem }) {
+  const [jobType, card] = await Promise.all([
+    getTranslations("jobType"),
+    getTranslations("jobCard"),
+  ]);
+
   return (
     <article className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-slate-300">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -17,7 +23,7 @@ export function JobCard({ job }: { job: JobListItem }) {
           <p className="mt-1 text-sm text-slate-600">{job.company_name}</p>
         </div>
         <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700">
-          {jobTypeLabel(job.job_type)}
+          {jobType(job.job_type)}
         </span>
       </div>
 
@@ -41,7 +47,9 @@ export function JobCard({ job }: { job: JobListItem }) {
         </ul>
       ) : null}
 
-      <p className="mt-4 text-xs text-slate-400">Đăng ngày {formatDate(job.created_at)}</p>
+      <p className="mt-4 text-xs text-slate-400">
+        {card("postedOn")} {formatDate(job.created_at)}
+      </p>
     </article>
   );
 }

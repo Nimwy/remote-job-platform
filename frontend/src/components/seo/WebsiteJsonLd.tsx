@@ -1,16 +1,21 @@
-import { SITE_DESCRIPTION, SITE_NAME, SITE_URL } from "@/lib/site";
+import { getLocale } from "next-intl/server";
+
+import { SITE_DESCRIPTION, SITE_NAME, absoluteUrl } from "@/lib/site";
 import { jsonLdScript } from "@/components/seo/JobPostingJsonLd";
 
-export function WebsiteJsonLd() {
+export async function WebsiteJsonLd() {
+  const locale = await getLocale();
+  const base = absoluteUrl("/", locale);
+
   const data = {
     "@context": "https://schema.org",
     "@type": "WebSite",
     name: SITE_NAME,
-    url: SITE_URL,
+    url: base,
     description: SITE_DESCRIPTION,
     potentialAction: {
       "@type": "SearchAction",
-      target: `${SITE_URL}/?q={search_term_string}`,
+      target: `${base}/?q={search_term_string}`,
       "query-input": "required name=search_term_string",
     },
   };

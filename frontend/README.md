@@ -63,25 +63,27 @@ src/
 
 ## Routes
 
+Tất cả route có prefix locale: `/vi/...` (mặc định) và `/en/...`; `/` redirect 307 → `/vi`.
+
 | Route | Mô tả |
 |---|---|
 | `/` | danh sách job public |
-| `/jobs/[slug]-[id]` | chi tiết job (URL cũ `/jobs/[id]` vẫn chạy) |
-| `/login`, `/register` | đăng nhập / đăng ký HR |
-| `/hr` | dashboard HR: thống kê + danh sách tin |
-| `/hr/jobs/new` | tạo tin (nháp) |
-| `/hr/jobs/[id]/edit` | sửa tin |
-| `/admin` | dashboard quản trị |
-| `/admin/hr` | duyệt/khoá HR |
-| `/admin/jobs` | kiểm duyệt tin |
-| `/admin/catalog` | quản lý category/tag |
+| `/[locale]/jobs/[slug]-[id]` | chi tiết job (URL cũ `/jobs/[id]` vẫn chạy) |
+| `/[locale]/login`, `/[locale]/register` | đăng nhập / đăng ký HR |
+| `/[locale]/hr` | dashboard HR: thống kê + danh sách tin |
+| `/[locale]/hr/jobs/new` | tạo tin (nháp) |
+| `/[locale]/hr/jobs/[id]/edit` | sửa tin |
+| `/[locale]/admin` | dashboard quản trị |
+| `/[locale]/admin/hr` | duyệt/khoá HR |
+| `/[locale]/admin/jobs` | kiểm duyệt tin |
+| `/[locale]/admin/catalog` | quản lý category/tag |
 
 ## Ghi chú SSR
 
 - Server component gọi trực tiếp service bằng `API_INTERNAL_URL` (job) và `AUTH_INTERNAL_URL` (auth),
   chuyển tiếp cookie đọc từ `next/headers`.
 - Trình duyệt dùng `/api/...` qua rewrite; `next.config.ts` route `/api/auth/**` và
-  `/api/admin/users/**` sang auth-service, còn lại sang job-service.
+  `/api/admin/users/**` và `/api/hr/profile` sang auth-service, còn lại sang job-service.
 
 ## SEO
 
@@ -102,8 +104,8 @@ Chi tiết: `docs/TESTING.md` mục 12.
 
 ## Slice tiếp theo
 
-- Playwright e2e cho luồng chính (login → tạo tin → duyệt → public → khoá HR).
-- i18n `next-intl` (cần locale routing `/[locale]`).
+- Dịch nốt HR/Admin UI + metadata (i18n còn lại).
+- Trang category/tag + HR profile.
 - TanStack Query + React Hook Form + Zod khi form/cache phức tạp hơn.
 
 ## Docker (production)

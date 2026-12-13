@@ -290,3 +290,13 @@
 - `AdminJobResponse.hr_user_id` đổi thành `hr_id` cho khớp contract gốc.
 - Nginx thêm route `/api/hr/profile` → auth-service (trước đây rơi vào job-service 404),
   trong khi `/api/hr/jobs**` vẫn đi job-service.
+
+## D-037 — i18n EN/VI với locale prefix
+- Dùng `next-intl`, locale `vi` (mặc định) + `en`; mọi URL có prefix (`/vi/...`, `/en/...`).
+- `localeDetection: false` để `/` luôn redirect `/vi`, không phụ thuộc Accept-Language/cookie.
+- Toàn bộ route chuyển vào `src/app/[locale]/...`; `Link`/`useRouter` lấy từ `@/i18n/navigation`
+  để tự thêm prefix.
+- Message files `messages/vi.json`, `messages/en.json`; public/auth dịch đầy đủ ở bước này,
+  HR/Admin dịch ở bước tiếp theo.
+- Canonical + hreflang sinh từ `localeAlternates`; sitemap phát cả URL `vi` và `en`.
+- Next rewrite thêm `/api/hr/profile` → auth-service (trước đây rơi vào job-service).

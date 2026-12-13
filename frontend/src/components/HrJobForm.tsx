@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { Link, useRouter } from "@/i18n/navigation";
 import { useState } from "react";
 
 import { ApiError, createHrJob, updateHrJob, type HrJobInput } from "@/lib/api";
@@ -301,9 +301,9 @@ export function HrJobForm({
         >
           {pending ? "Đang lưu..." : mode === "create" ? "Tạo tin (nháp)" : "Lưu thay đổi"}
         </button>
-        <a href="/hr" className="text-sm text-slate-600 hover:text-slate-900">
+        <Link href="/hr" className="text-sm text-slate-600 hover:text-slate-900">
           Huỷ
-        </a>
+        </Link>
       </div>
 
       {mode === "edit" && job ? (

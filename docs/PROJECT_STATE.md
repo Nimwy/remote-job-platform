@@ -61,6 +61,8 @@ Job Service read/sync + Auth Service register/login/refresh/admin/projection out
   profile, provisioned dashboard and alert rules
 - Contract parity: `avatar`, admin `job_count` (internal batch API), `open` HR stat, `hr_id`;
   Nginx route `/api/hr/profile` → auth-service
+- i18n foundation: next-intl VI/EN, locale prefix `/vi` `/en`, language switcher,
+  localized public/auth pages, canonical + hreflang, sitemap both locales
 - Auth Service rate limiting for login/register/refresh/change-password
 - `POST /api/auth/change-password` with session revocation
 - `infrastructure/docker-compose.yml`: PostgreSQL + auth-service + job-service with healthchecks
@@ -76,8 +78,9 @@ Job Service read/sync + Auth Service register/login/refresh/admin/projection out
 Microservices, Monorepo. Auth Service owns users/sessions/contacts; Job Service owns jobs/catalog plus read-only `hr_profiles`/`hr_profile_contacts` projections. Services communicate via internal REST (projection sync) and JWT (JWKS).
 
 ## Next Step
-- i18n (next-intl) with locale routing — separate refactor.
-- Admin `job_count` (cross-service) if needed.
+- Translate HR/Admin UI and metadata (remaining i18n slice).
+- Category/tag pages + SEO.
+- HR profile page.
 - Optional: distributed rate limiting (Redis); OpenTelemetry tracing.
 - Frontend CSP with nonce/hash for inline scripts.
 - Add Admin HR listing in Job Service (needs projection data such as job_count).

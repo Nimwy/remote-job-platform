@@ -1,4 +1,6 @@
-import Link from "next/link";
+import { getTranslations } from "next-intl/server";
+
+import { Link } from "@/i18n/navigation";
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -14,7 +16,7 @@ function buildHref(searchParams: SearchParams, page: number): string {
   return `/?${query.toString()}`;
 }
 
-export function Pagination({
+export async function Pagination({
   page,
   totalPages,
   searchParams,
@@ -27,6 +29,8 @@ export function Pagination({
     return null;
   }
 
+  const t = await getTranslations("pagination");
+
   return (
     <nav className="mt-6 flex items-center justify-between text-sm">
       <div>
@@ -35,13 +39,13 @@ export function Pagination({
             href={buildHref(searchParams, page - 1)}
             className="rounded-lg border border-slate-300 bg-white px-3 py-2 hover:border-slate-400"
           >
-            ← Trang trước
+            {t("previous")}
           </Link>
         ) : null}
       </div>
 
       <span className="text-slate-600">
-        Trang {page} / {totalPages}
+        {t("page", { page, total: totalPages })}
       </span>
 
       <div>
@@ -50,7 +54,7 @@ export function Pagination({
             href={buildHref(searchParams, page + 1)}
             className="rounded-lg border border-slate-300 bg-white px-3 py-2 hover:border-slate-400"
           >
-            Trang sau →
+            {t("next")}
           </Link>
         ) : null}
       </div>

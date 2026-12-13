@@ -3,7 +3,7 @@ import { absoluteUrl, SITE_NAME } from "@/lib/site";
 import { jobPath } from "@/lib/jobUrl";
 import type { JobDetail } from "@/types/api";
 
-export function JobBreadcrumbJsonLd({ job }: { job: JobDetail }) {
+export function JobBreadcrumbJsonLd({ job, locale }: { job: JobDetail; locale: string }) {
   const data = {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
@@ -12,13 +12,13 @@ export function JobBreadcrumbJsonLd({ job }: { job: JobDetail }) {
         "@type": "ListItem",
         position: 1,
         name: SITE_NAME,
-        item: absoluteUrl("/"),
+        item: absoluteUrl("/", locale),
       },
       {
         "@type": "ListItem",
         position: 2,
         name: job.title,
-        item: absoluteUrl(jobPath(job)),
+        item: absoluteUrl(jobPath(job), locale),
       },
     ],
   };
@@ -31,7 +31,7 @@ export function JobBreadcrumbJsonLd({ job }: { job: JobDetail }) {
   );
 }
 
-export function JobListJsonLd({ jobs }: { jobs: { id: number; slug: string; title: string }[] }) {
+export function JobListJsonLd({ jobs, locale }: { jobs: { id: number; slug: string; title: string }[]; locale: string }) {
   if (jobs.length === 0) {
     return null;
   }
@@ -43,7 +43,7 @@ export function JobListJsonLd({ jobs }: { jobs: { id: number; slug: string; titl
       "@type": "ListItem",
       position: index + 1,
       name: job.title,
-      url: absoluteUrl(jobPath(job)),
+      url: absoluteUrl(jobPath(job), locale),
     })),
   };
 

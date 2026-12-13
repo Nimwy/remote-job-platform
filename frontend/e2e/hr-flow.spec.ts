@@ -3,7 +3,9 @@ import { expect, test } from "@playwright/test";
 import {
   ADMIN_EMAIL,
   ADMIN_PASSWORD,
+  E2E_LOCALE,
   approveHr,
+  lp,
   ensureCategory,
   loginApi,
   registerHr,
@@ -26,17 +28,17 @@ test.describe("HR flow", () => {
     await approveHr(request, hr.id);
 
     // Đăng nhập bằng UI.
-    await page.goto("/login");
+    await page.goto(lp("/login"));
     await page.locator("#email").fill(hrEmail);
     await page.locator("#password").fill(hrPassword);
     await page.getByRole("button", { name: "Đăng nhập" }).click();
 
-    await expect(page).toHaveURL(/\/hr$/);
+    await expect(page).toHaveURL(new RegExp(`/${E2E_LOCALE}/hr$`));
     await expect(page.getByRole("heading", { name: /Xin chào/ })).toBeVisible();
 
     // Tạo tin qua form.
     await page.getByRole("link", { name: "+ Đăng tin mới" }).click();
-    await expect(page).toHaveURL(/\/hr\/jobs\/new$/);
+    await expect(page).toHaveURL(new RegExp(`/${E2E_LOCALE}/hr/jobs/new$`));
 
     await page.locator("#title").fill(jobTitle);
     await page.locator("#description").fill("Mô tả tạo bởi Playwright.");
@@ -46,7 +48,7 @@ test.describe("HR flow", () => {
     await page.locator("#salary_max").fill("2000");
     await page.getByRole("button", { name: "Tạo tin (nháp)" }).click();
 
-    await expect(page).toHaveURL(/\/hr/);
+    await expect(page).toHaveURL(new RegExp(`/${E2E_LOCALE}/hr(\\?.*)?$`));
     const row = page.getByRole("row", { name: new RegExp(jobTitle) });
     await expect(row).toBeVisible();
     await expect(row.getByText("Nháp")).toBeVisible();

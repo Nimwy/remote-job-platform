@@ -1,11 +1,13 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { useTranslations } from "next-intl";
 
+import { useRouter } from "@/i18n/navigation";
 import { logout } from "@/lib/api";
 
 export function LogoutButton() {
+  const t = useTranslations("nav");
   const router = useRouter();
   const [pending, setPending] = useState(false);
 
@@ -26,7 +28,7 @@ export function LogoutButton() {
       disabled={pending}
       className="text-sm text-slate-600 hover:text-slate-900 disabled:opacity-60"
     >
-      {pending ? "Đang thoát..." : "Đăng xuất"}
+      {pending ? "..." : t("logout")}
     </button>
   );
 }

@@ -1,0 +1,115 @@
+{
+  "nav": {
+    "siteName": "Remote Job Platform",
+    "jobs": "Jobs",
+    "hr": "HR area",
+    "admin": "Admin",
+    "login": "Sign in",
+    "register": "Post a job",
+    "logout": "Sign out",
+    "postJob": "Post a job",
+    "profile": "Profile"
+  },
+  "footer": {
+    "tagline": "Remote Job Platform — Java/Spring Boot microservices"
+  },
+  "metadata": {
+    "siteTitle": "Remote Job Platform — Remote IT jobs",
+    "siteDescription": "Find remote IT jobs for the Vietnamese market: filter by category, tags, job type, salary and timezone."
+  },
+  "home": {
+    "title": "Remote IT jobs",
+    "subtitle": "Find remote jobs for Vietnamese engineers, filtered by category, tags, salary and timezone.",
+    "loadError": "Could not load the job list",
+    "empty": "No matching jobs yet.",
+    "emptyHint": "Try clearing the filters or come back later.",
+    "resultCount": "Found {count} jobs",
+    "loadErrorHint": "Check that job-service is running and API_INTERNAL_URL is correct."
+  },
+  "filters": {
+    "keyword": "Keyword",
+    "keywordPlaceholder": "React, Java, ...",
+    "category": "Category",
+    "allCategories": "All categories",
+    "jobType": "Job type",
+    "location": "Location",
+    "locationPlaceholder": "Vietnam",
+    "salaryMin": "Salary from",
+    "salaryMax": "Salary up to",
+    "timezone": "Timezone",
+    "timezonePlaceholder": "UTC+7",
+    "tags": "Tags (comma separated)",
+    "tagsPlaceholder": "react,java",
+    "search": "Search jobs",
+    "clear": "Clear filters"
+  },
+  "jobType": {
+    "all": "All job types",
+    "fulltime": "Full-time",
+    "parttime": "Part-time",
+    "freelance": "Freelance",
+    "contract": "Contract"
+  },
+  "jobCard": {
+    "postedOn": "Posted on"
+  },
+  "jobDetail": {
+    "back": "← Back to jobs",
+    "notFoundTitle": "Job not found",
+    "notFoundFallback": "This job does not exist or is no longer public.",
+    "legacyUrl": "The old /jobs/<id> URL still works; the canonical URL is",
+    "category": "Category",
+    "salary": "Salary",
+    "location": "Location",
+    "timezone": "Timezone",
+    "postedAt": "Posted on",
+    "expiresAt": "Apply before",
+    "noExpiry": "No deadline",
+    "unknown": "Unknown",
+    "description": "Job description",
+    "requirements": "Requirements",
+    "contact": "Contact",
+    "noContact": "The HR contact is not public yet. Please check back later.",
+    "viewsNote": "{views} views · This platform does not accept CVs; please contact the HR directly.",
+    "contactEmail": "Email",
+    "contactPhone": "Phone",
+    "contactZalo": "Zalo",
+    "contactTelegram": "Telegram",
+    "contactLinkedin": "LinkedIn"
+  },
+  "pagination": {
+    "previous": "← Previous",
+    "next": "Next →",
+    "page": "Page {page} / {total}"
+  },
+  "auth": {
+    "loginTitle": "Sign in",
+    "loginSubtitle": "Sign in to post remote jobs",
+    "registerTitle": "Create an HR account",
+    "registerSubtitle": "Create an account to post remote jobs",
+    "email": "Email",
+    "password": "Password",
+    "passwordHint": "Password (at least 8 characters)",
+    "name": "Full name",
+    "company": "Company",
+    "loginButton": "Sign in",
+    "loggingIn": "Signing in...",
+    "googleLogin": "Sign in with Google",
+    "registerButton": "Create HR account",
+    "registering": "Submitting...",
+    "successTitle": "Registration successful",
+    "successBody": "Your HR account is waiting for admin approval. You can sign in now, but you can only post jobs after approval.",
+    "goToLogin": "Go to sign in",
+    "noAccount": "No account yet?",
+    "registerNow": "Register now",
+    "haveAccount": "Already have an account?",
+    "loginNow": "Sign in",
+    "loginNote": "For HR and Admin. Job seekers do not need an account.",
+    "registerNote": "New accounts need admin approval before posting jobs."
+  },
+  "errors": {
+    "unknown": "An unknown error occurred",
+    "loginFailed": "Sign in failed",
+    "registerFailed": "Registration failed"
+  }
+}

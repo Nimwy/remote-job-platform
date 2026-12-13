@@ -21,7 +21,7 @@ export function jsonLdScript(data: unknown): string {
   return JSON.stringify(data).replace(/</g, "\\u003c");
 }
 
-export function JobPostingJsonLd({ job }: { job: JobDetail }) {
+export function JobPostingJsonLd({ job, locale }: { job: JobDetail; locale: string }) {
   const data: Record<string, unknown> = {
     "@context": "https://schema.org",
     "@type": "JobPosting",
@@ -39,7 +39,7 @@ export function JobPostingJsonLd({ job }: { job: JobDetail }) {
       name: job.location ?? "Vietnam",
     },
     directApply: false,
-    url: absoluteUrl(jobPath(job)),
+    url: absoluteUrl(jobPath(job), locale),
     identifier: {
       "@type": "PropertyValue",
       name: "Remote Job Platform",

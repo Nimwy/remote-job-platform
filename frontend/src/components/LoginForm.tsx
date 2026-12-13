@@ -1,11 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 
+import { useRouter } from "@/i18n/navigation";
 import { ApiError, login } from "@/lib/api";
 
 export function LoginForm({ next }: { next?: string }) {
+  const t = useTranslations("auth");
+  const tErrors = useTranslations("errors");
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -27,7 +30,7 @@ export function LoginForm({ next }: { next?: string }) {
       if (caught instanceof ApiError) {
         setError(caught.message);
       } else {
-        setError("Đăng nhập thất bại");
+        setError(tErrors("loginFailed"));
       }
       setPending(false);
     }
@@ -36,7 +39,7 @@ export function LoginForm({ next }: { next?: string }) {
   return (
     <form onSubmit={onSubmit} className="space-y-4">
       <label className="flex flex-col gap-1 text-sm">
-        <span className="text-slate-600">Email</span>
+        <span className="text-slate-600">{t("email")}</span>
         <input
           id="email"
           name="email"
@@ -49,7 +52,7 @@ export function LoginForm({ next }: { next?: string }) {
       </label>
 
       <label className="flex flex-col gap-1 text-sm">
-        <span className="text-slate-600">Mật khẩu</span>
+        <span className="text-slate-600">{t("password")}</span>
         <input
           id="password"
           name="password"
@@ -72,14 +75,14 @@ export function LoginForm({ next }: { next?: string }) {
         disabled={pending}
         className="w-full rounded-lg bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-700 disabled:opacity-60"
       >
-        {pending ? "Đang đăng nhập..." : "Đăng nhập"}
+        {pending ? t("loggingIn") : t("loginButton")}
       </button>
 
       <a
         href="/api/auth/google/login"
         className="block w-full rounded-lg border border-slate-300 px-4 py-2 text-center text-sm font-medium text-slate-700 hover:border-slate-400"
       >
-        Đăng nhập bằng Google
+        {t("googleLogin")}
       </a>
     </form>
   );

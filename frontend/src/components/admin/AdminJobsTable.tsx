@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { Link, useRouter } from "@/i18n/navigation";
 
 import {
   ApiError,
@@ -70,12 +70,12 @@ export function AdminJobsTable({ jobs }: { jobs: AdminJob[] }) {
             <article key={job.id} className="rounded-xl border border-slate-200 bg-white p-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <a
+                  <Link
                     href={jobPath(job)}
                     className="font-medium text-slate-900 hover:text-blue-700"
                   >
                     {job.title}
-                  </a>
+                  </Link>
                   <p className="mt-1 text-xs text-slate-500">
                     {job.company_name} · HR #{job.hr_id} · {job.category.name} ·{" "}
                     {formatDate(job.created_at)}
