@@ -131,7 +131,14 @@ export default async function JobDetailPage({ params }: { params: Params }) {
         <dl className="mt-5 grid gap-3 text-sm sm:grid-cols-2">
           <div>
             <dt className="text-slate-500">{t("category")}</dt>
-            <dd className="font-medium text-slate-800">{job.category.name}</dd>
+            <dd className="font-medium text-slate-800">
+              <Link
+                href={`/category/${job.category.slug}`}
+                className="hover:text-blue-700 hover:underline"
+              >
+                {job.category.name}
+              </Link>
+            </dd>
           </div>
           <div>
             <dt className="text-slate-500">{t("salary")}</dt>
@@ -161,9 +168,14 @@ export default async function JobDetailPage({ params }: { params: Params }) {
 
         {job.tags.length > 0 ? (
           <ul className="mt-4 flex flex-wrap gap-2">
-            {job.tags.map((tag) => (
-              <li key={tag} className="rounded bg-slate-100 px-2 py-1 text-xs text-slate-700">
-                {tag}
+            {job.tags.map((tag, index) => (
+              <li key={tag}>
+                <Link
+                  href={`/tag/${job.tag_slugs[index] ?? tag}`}
+                  className="rounded bg-slate-100 px-2 py-1 text-xs text-slate-700 hover:bg-slate-200"
+                >
+                  {tag}
+                </Link>
               </li>
             ))}
           </ul>

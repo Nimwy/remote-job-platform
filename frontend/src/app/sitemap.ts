@@ -1,6 +1,6 @@
 import type { MetadataRoute } from "next";
 
-import { searchJobs } from "@/lib/api";
+import { getCategories, getTags, searchJobs } from "@/lib/api";
 import { jobPath } from "@/lib/jobUrl";
 import { routing } from "@/i18n/routing";
 import { absoluteUrl } from "@/lib/site";
@@ -23,7 +23,27 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   }
 
   try {
-    const page = await searchJobs({ page: 1, page_size: 100 });
+    const [page, categories, tags] = await Promise.all([
+      searchJobs({ page: 1, page_size: 100 }),
+      getCategories(),
+      getTags(),
+    ]);
+    for (const locale of routing.locales) {
+      for (const category of categories) {
+        entries.push({
+          url: absoluteUrl(`/category/${category.slug}`, locale),
+          changeFrequency: "weekly",
+          priority: 0.7,
+        });
+      }
+      for (const tag of tags) {
+        entries.push({
+          url: absoluteUrl(`/tag/${tag.slug}`, locale),
+          changeFrequency: "weekly",
+          priority: 0.6,
+        });
+      }
+    }
     for (const locale of routing.locales) {
       for (const job of page.items) {
         entries.push({

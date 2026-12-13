@@ -28,7 +28,9 @@ export async function JobCard({ job }: { job: JobListItem }) {
       </div>
 
       <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm text-slate-600">
-        <span>{job.category.name}</span>
+        <Link href={`/category/${job.category.slug}`} className="hover:text-blue-700 hover:underline">
+          {job.category.name}
+        </Link>
         {job.location ? <span>{job.location}</span> : null}
         {job.timezone ? <span>{job.timezone}</span> : null}
       </div>
@@ -39,9 +41,14 @@ export async function JobCard({ job }: { job: JobListItem }) {
 
       {job.tags.length > 0 ? (
         <ul className="mt-3 flex flex-wrap gap-2">
-          {job.tags.map((tag) => (
-            <li key={tag} className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
-              {tag}
+          {job.tags.map((tag, index) => (
+            <li key={tag}>
+              <Link
+                href={`/tag/${job.tag_slugs[index] ?? tag}`}
+                className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-600 hover:bg-slate-200"
+              >
+                {tag}
+              </Link>
             </li>
           ))}
         </ul>

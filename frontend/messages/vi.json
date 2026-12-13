@@ -281,5 +281,17 @@
     "active": "active",
     "inactive": "inactive",
     "actionFailed": "Thao tác thất bại"
+  },
+  "collection": {
+    "back": "← Về danh sách việc làm",
+    "notFound": "Không tìm thấy",
+    "categoryTitle": "Việc làm {name} Remote",
+    "categoryDescription": "Tuyển dụng {name} remote cho người Việt Nam.",
+    "tagTitle": "Việc làm gắn tag {name}",
+    "tagDescription": "Các tin tuyển dụng remote có tag {name}.",
+    "empty": "Chưa có tin tuyển dụng trong mục này.",
+    "emptyHint": "Thử quay lại sau hoặc xem tất cả việc làm.",
+    "resultCount": "{count} việc làm",
+    "loadError": "Không tải được danh sách việc làm"
   }
 }

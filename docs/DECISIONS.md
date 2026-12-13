@@ -300,3 +300,11 @@
 - Metadata HR/Admin đặt `robots: noindex`; canonical/hreflang chỉ áp cho trang public.
 - Canonical + hreflang sinh từ `localeAlternates`; sitemap phát cả URL `vi` và `en`.
 - Next rewrite thêm `/api/hr/profile` → auth-service (trước đây rơi vào job-service).
+
+## D-038 — Trang category/tag + CollectionPage
+- Thêm `/[locale]/category/[slug]` và `/[locale]/tag/[slug]` dùng chung JobCard + Pagination.
+- Metadata localized, canonical/hreflang; slug không tồn tại → 404.
+- JSON-LD `CollectionPage` + `ItemList` luôn render (kể cả rỗng).
+- JobCard/job detail link category và tag; tag dùng `tag_slugs` để link đúng slug.
+- Sitemap phát URL category/tag cho cả `vi` và `en`.
+- `Pagination` nhận `basePath` để dùng lại ngoài trang chủ.

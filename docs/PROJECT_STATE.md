@@ -63,6 +63,7 @@ Job Service read/sync + Auth Service register/login/refresh/admin/projection out
   Nginx route `/api/hr/profile` → auth-service
 - i18n VI/EN: next-intl, locale prefix `/vi` `/en`, language switcher, localized
   public/auth/HR/Admin UI, canonical + hreflang, sitemap both locales
+- Category/tag pages with CollectionPage JSON-LD, internal links and sitemap entries
 - Auth Service rate limiting for login/register/refresh/change-password
 - `POST /api/auth/change-password` with session revocation
 - `infrastructure/docker-compose.yml`: PostgreSQL + auth-service + job-service with healthchecks
@@ -78,7 +79,6 @@ Job Service read/sync + Auth Service register/login/refresh/admin/projection out
 Microservices, Monorepo. Auth Service owns users/sessions/contacts; Job Service owns jobs/catalog plus read-only `hr_profiles`/`hr_profile_contacts` projections. Services communicate via internal REST (projection sync) and JWT (JWKS).
 
 ## Next Step
-- Category/tag pages + SEO.
 - HR profile page.
 - UX/SEO parity nhỏ (`validThrough`, `/jobs`, `/admin/pending`, dirty guard).
 - Optional: distributed rate limiting (Redis); OpenTelemetry tracing.

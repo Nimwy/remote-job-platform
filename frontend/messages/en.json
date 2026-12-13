@@ -281,5 +281,17 @@
     "active": "active",
     "inactive": "inactive",
     "actionFailed": "Action failed"
+  },
+  "collection": {
+    "back": "← Back to jobs",
+    "notFound": "Not found",
+    "categoryTitle": "Remote {name} jobs",
+    "categoryDescription": "Remote {name} jobs for the Vietnamese market.",
+    "tagTitle": "Remote jobs tagged {name}",
+    "tagDescription": "Remote jobs tagged {name}.",
+    "empty": "No jobs in this collection yet.",
+    "emptyHint": "Check back later or browse all jobs.",
+    "resultCount": "{count} jobs",
+    "loadError": "Could not load the job list"
   }
 }

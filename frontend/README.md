@@ -69,6 +69,8 @@ Tất cả route có prefix locale: `/vi/...` (mặc định) và `/en/...`; `/`
 |---|---|
 | `/` | danh sách job public |
 | `/[locale]/jobs/[slug]-[id]` | chi tiết job (URL cũ `/jobs/[id]` vẫn chạy) |
+| `/[locale]/category/[slug]` | danh sách job theo category (CollectionPage JSON-LD) |
+| `/[locale]/tag/[slug]` | danh sách job theo tag (CollectionPage JSON-LD) |
 | `/[locale]/login`, `/[locale]/register` | đăng nhập / đăng ký HR |
 | `/[locale]/hr` | dashboard HR: thống kê + danh sách tin |
 | `/[locale]/hr/jobs/new` | tạo tin (nháp) |
@@ -104,7 +106,7 @@ Chi tiết: `docs/TESTING.md` mục 12.
 
 ## Slice tiếp theo
 
-- Trang category/tag + HR profile.
+- Trang HR profile.
 - UX/SEO parity nhỏ (`validThrough`, `/jobs`, `/admin/pending`).
 - TanStack Query + React Hook Form + Zod khi form/cache phức tạp hơn.
 

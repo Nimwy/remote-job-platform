@@ -56,6 +56,15 @@ export async function approveHr(request: APIRequestContext, id: number): Promise
   }
 }
 
+export async function ensureTag(
+  request: APIRequestContext,
+  name = `E2E Tag ${uniqueSuffix()}`,
+): Promise<{ id: number; name: string; slug: string }> {
+  const slug = `e2e-tag-${uniqueSuffix()}`;
+  const response = await request.post("/api/admin/tags", { data: { name, slug } });
+  return (await expectOk(response, "create tag")) as { id: number; name: string; slug: string };
+}
+
 export async function ensureCategory(request: APIRequestContext): Promise<number> {
   const listResponse = await request.get("/api/categories");
   const categories = (await expectOk(listResponse, "list categories")) as { id: number }[];
@@ -78,6 +87,7 @@ export type CreatedJob = { id: number; slug: string; title: string };
 export async function seedApprovedJob(
   adminRequest: APIRequestContext,
   title: string,
+  options: { tagIds?: number[] } = {},
 ): Promise<{ job: CreatedJob; hr: APIRequestContext; hrEmail: string; hrPassword: string }> {
   const categoryId = await ensureCategory(adminRequest);
 
@@ -104,7 +114,7 @@ export async function seedApprovedJob(
         salary_min: 1000,
         salary_max: 2000,
         currency: "USD",
-        tag_ids: [],
+        tag_ids: options.tagIds ?? [],
       },
     });
     if (response.status() === 201) {
@@ -127,8 +137,9 @@ export async function seedApprovedJob(
 export async function seedApprovedJobOnly(
   adminRequest: APIRequestContext,
   title: string,
+  options: { tagIds?: number[] } = {},
 ): Promise<CreatedJob> {
-  const seeded = await seedApprovedJob(adminRequest, title);
+  const seeded = await seedApprovedJob(adminRequest, title, options);
   await seeded.hr.dispose();
   return seeded.job;
 }
