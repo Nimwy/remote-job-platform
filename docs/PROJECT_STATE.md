@@ -47,6 +47,8 @@ Job Service read/sync + Auth Service register/login/refresh/admin/projection out
 - Actuator (health/info/metrics) and `X-Request-Id` correlation with MDC logging
 - Frontend slice 2: login/register/logout, Google entry, HR dashboard with stats, job list actions,
   create/edit job form, pending-account notice
+- Frontend slice 3: Admin dashboard, HR approval/blocking, job moderation with reject reason,
+  catalog management (create/edit/deactivate/reactivate)
 - Auth Service rate limiting for login/register/refresh/change-password
 - `POST /api/auth/change-password` with session revocation
 - `infrastructure/docker-compose.yml`: PostgreSQL + auth-service + job-service with healthchecks
@@ -62,9 +64,9 @@ Job Service read/sync + Auth Service register/login/refresh/admin/projection out
 Microservices, Monorepo. Auth Service owns users/sessions/contacts; Job Service owns jobs/catalog plus read-only `hr_profiles`/`hr_profile_contacts` projections. Services communicate via internal REST (projection sync) and JWT (JWKS).
 
 ## Next Step
-- Frontend slice 3: Admin area (HR approval, job moderation, catalog).
-- Replace dev RSA key pair with stable keys/JWKS.
-- Production TLS (Nginx 443 + Certbot).
+- Production readiness: stable RSA keys/JWKS, TLS (Nginx 443 + Certbot), deploy workflow.
+- Playwright e2e for the frontend.
+- Admin `job_count` (cross-service) if needed.
 - Add Admin HR listing in Job Service (needs projection data such as job_count).
 - Prepare API Gateway/observability before more services.
 

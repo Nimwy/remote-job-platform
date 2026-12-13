@@ -220,3 +220,10 @@
 - `/hr` yêu cầu đăng nhập; HR chưa `active` thấy thông báo chờ duyệt thay vì lỗi 403.
 - Trang `/login` và `/register` redirect nếu đã đăng nhập.
 - Google login dùng link trực tiếp `/api/auth/google/login` (browser điều hướng, backend set cookie).
+
+## D-029 — Frontend slice 3: Admin area
+- `/admin` dashboard, `/admin/hr`, `/admin/jobs`, `/admin/catalog`; chặn bằng `requireAdmin` → `/admin/not-allowed`.
+- Admin HR list gọi auth-service (`AUTH_INTERNAL_URL`); admin jobs/catalog gọi job-service.
+- Từ chối tin dùng form inline (nhập lý do) thay vì `window.prompt` để giữ UX và validate.
+- Catalog dùng deactivate/reactivate qua PATCH `is_active` (backend đã hỗ trợ), không hard-delete.
+- Mọi mutation đi qua same-origin `/api/...` để cookie hoạt động, sau đó `router.refresh()`.

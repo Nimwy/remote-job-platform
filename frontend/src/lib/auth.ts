@@ -39,3 +39,12 @@ export async function requireActiveHr(next?: string): Promise<CurrentUser> {
   }
   return user;
 }
+
+/** Bắt buộc tài khoản Admin. */
+export async function requireAdmin(next?: string): Promise<CurrentUser> {
+  const user = await requireUser(next);
+  if (user.role !== "admin") {
+    redirect("/admin/not-allowed");
+  }
+  return user;
+}

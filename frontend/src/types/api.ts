@@ -104,3 +104,38 @@ export type HrStats = {
   hidden: number;
   expired: number;
 };
+
+export type AdminUser = {
+  id: number;
+  name: string;
+  email: string;
+  company_name: string | null;
+  status: string;
+  profile_version: number;
+  projection_sync: string | null;
+  created_at: string;
+};
+
+export type AdminJob = {
+  id: number;
+  title: string;
+  slug: string;
+  company_name: string;
+  hr_user_id: number;
+  category: Category;
+  job_type: string;
+  location: string | null;
+  timezone: string | null;
+  salary_min: number | null;
+  salary_max: number | null;
+  currency: string | null;
+  description: string;
+  requirements: string;
+  status: string;
+  rejection_reason: string | null;
+  views: number;
+  expires_at: string | null;
+  tags: string[];
+  created_at: string;
+  updated_at: string;
+};

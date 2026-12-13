@@ -38,6 +38,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                       Khu vực HR
                     </a>
                   ) : null}
+                  {user.role === "admin" ? (
+                    <a href="/admin" className="hover:text-slate-900">
+                      Quản trị
+                    </a>
+                  ) : null}
                   <span className="hidden text-slate-400 sm:inline">{user.email}</span>
                   <LogoutButton />
                 </>

@@ -6,6 +6,7 @@ Slice hiện tại:
 - **Public** — danh sách việc làm (bộ lọc, phân trang) + chi tiết.
 - **Auth** — đăng nhập, đăng ký HR, đăng xuất, Google entry.
 - **HR** — dashboard + thống kê, danh sách tin và thao tác, tạo/sửa tin.
+- **Admin** — duyệt/khoá HR, kiểm duyệt tin (duyệt/từ chối/ẩn/hiện/xoá), quản lý category/tag.
 
 ## Chạy local
 
@@ -69,6 +70,10 @@ src/
 | `/hr` | dashboard HR: thống kê + danh sách tin |
 | `/hr/jobs/new` | tạo tin (nháp) |
 | `/hr/jobs/[id]/edit` | sửa tin |
+| `/admin` | dashboard quản trị |
+| `/admin/hr` | duyệt/khoá HR |
+| `/admin/jobs` | kiểm duyệt tin |
+| `/admin/catalog` | quản lý category/tag |
 
 ## Ghi chú SSR
 
@@ -79,6 +84,6 @@ src/
 
 ## Slice tiếp theo
 
-- Admin: duyệt HR, duyệt/từ chối/ẩn tin, quản lý category/tag.
+- Playwright e2e cho luồng chính (login → tạo tin → duyệt → public → khoá HR).
 - i18n `next-intl`, SEO JSON-LD, slug URL (`/jobs/{slug}-{id}`).
 - TanStack Query + React Hook Form + Zod khi form/cache phức tạp hơn.

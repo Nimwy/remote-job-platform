@@ -1,4 +1,6 @@
 import type {
+  AdminJob,
+  AdminUser,
   ApiErrorBody,
   CatalogCategory,
   CurrentUser,
@@ -214,4 +216,118 @@ export function closeHrJob(id: number): Promise<HrJob> {
 
 export function deleteHrJob(id: number): Promise<void> {
   return clientSend<void>("DELETE", `/api/hr/jobs/${id}`);
+}
+
+// --- Admin ---
+
+export function getAdminUsers(
+  cookie: string,
+  params: { search?: string; status?: string; page?: number; page_size?: number },
+): Promise<PageResponse<AdminUser>> {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && String(value).trim() !== "") {
+      query.set(key, String(value));
+    }
+  }
+  const suffix = query.toString();
+  return serverGetAuth<PageResponse<AdminUser>>(
+    `/api/admin/users${suffix ? `?${suffix}` : ""}`,
+    cookie,
+  );
+}
+
+export function approveHrUser(id: number): Promise<AdminUser> {
+  return clientSend<AdminUser>("POST", `/api/admin/users/${id}/approve`);
+}
+
+export function blockHrUser(id: number): Promise<AdminUser> {
+  return clientSend<AdminUser>("POST", `/api/admin/users/${id}/block`);
+}
+
+export function unblockHrUser(id: number): Promise<AdminUser> {
+  return clientSend<AdminUser>("POST", `/api/admin/users/${id}/unblock`);
+}
+
+export function getAdminJobs(
+  cookie: string,
+  params: {
+    status?: string;
+    q?: string;
+    hr_id?: number | string;
+    category_id?: number | string;
+    page?: number;
+    page_size?: number;
+  },
+): Promise<PageResponse<AdminJob>> {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && String(value).trim() !== "") {
+      query.set(key, String(value));
+    }
+  }
+  const suffix = query.toString();
+  return serverGet<PageResponse<AdminJob>>(`/api/admin/jobs${suffix ? `?${suffix}` : ""}`, cookie);
+}
+
+export function approveJob(id: number): Promise<AdminJob> {
+  return clientSend<AdminJob>("POST", `/api/admin/jobs/${id}/approve`);
+}
+
+export function rejectJob(id: number, reason: string): Promise<AdminJob> {
+  return clientSend<AdminJob>("POST", `/api/admin/jobs/${id}/reject`, { reason });
+}
+
+export function hideJob(id: number): Promise<AdminJob> {
+  return clientSend<AdminJob>("POST", `/api/admin/jobs/${id}/hide`);
+}
+
+export function unhideJob(id: number): Promise<AdminJob> {
+  return clientSend<AdminJob>("POST", `/api/admin/jobs/${id}/unhide`);
+}
+
+export function deleteAdminJob(id: number): Promise<void> {
+  return clientSend<void>("DELETE", `/api/admin/jobs/${id}`);
+}
+
+export function getAdminCategories(cookie: string): Promise<CatalogCategory[]> {
+  return serverGet<CatalogCategory[]>("/api/admin/categories", cookie);
+}
+
+export function getAdminTags(cookie: string): Promise<Tag[]> {
+  return serverGet<Tag[]>("/api/admin/tags", cookie);
+}
+
+export function createCategory(input: {
+  name: string;
+  slug?: string | null;
+  sort_order?: number;
+}): Promise<CatalogCategory> {
+  return clientSend<CatalogCategory>("POST", "/api/admin/categories", input);
+}
+
+export function updateCategory(
+  id: number,
+  input: { name?: string; slug?: string; sort_order?: number; is_active?: boolean },
+): Promise<CatalogCategory> {
+  return clientSend<CatalogCategory>("PATCH", `/api/admin/categories/${id}`, input);
+}
+
+export function deactivateCategory(id: number): Promise<CatalogCategory> {
+  return clientSend<CatalogCategory>("POST", `/api/admin/categories/${id}/deactivate`);
+}
+
+export function createTag(input: { name: string; slug?: string | null }): Promise<Tag> {
+  return clientSend<Tag>("POST", "/api/admin/tags", input);
+}
+
+export function updateTag(
+  id: number,
+  input: { name?: string; slug?: string; is_active?: boolean },
+): Promise<Tag> {
+  return clientSend<Tag>("PATCH", `/api/admin/tags/${id}`, input);
+}
+
+export function deactivateTag(id: number): Promise<Tag> {
+  return clientSend<Tag>("POST", `/api/admin/tags/${id}/deactivate`);
 }

@@ -48,7 +48,8 @@ npm install
 npm run dev        # http://localhost:3000
 ```
 
-Slice hiện tại: danh sách/chi tiết việc làm, đăng nhập/đăng ký HR, và khu vực HR (thống kê, tạo/sửa tin).
+Slice hiện tại: danh sách/chi tiết việc làm, đăng nhập/đăng ký HR, khu vực HR và khu vực Admin
+(duyệt HR, kiểm duyệt tin, quản lý catalog).
 Chi tiết: [`frontend/README.md`](frontend/README.md).
 
 ## Chạy test
