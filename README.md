@@ -48,7 +48,7 @@ npm install
 npm run dev        # http://localhost:3000
 ```
 
-Slice hiện tại: danh sách việc làm (lọc/phân trang) + trang chi tiết, SSR từ `job-service`.
+Slice hiện tại: danh sách/chi tiết việc làm, đăng nhập/đăng ký HR, và khu vực HR (thống kê, tạo/sửa tin).
 Chi tiết: [`frontend/README.md`](frontend/README.md).
 
 ## Chạy test

@@ -1,0 +1,294 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+
+import { ApiError, createHrJob, updateHrJob, type HrJobInput } from "@/lib/api";
+import type { CatalogCategory, HrJob, Tag } from "@/types/api";
+
+const JOB_TYPES = [
+  { value: "fulltime", label: "Full-time" },
+  { value: "parttime", label: "Part-time" },
+  { value: "freelance", label: "Freelance" },
+  { value: "contract", label: "Hợp đồng" },
+];
+
+const CURRENCIES = ["VND", "USD", "EUR", "SGD", "JPY", "GBP"];
+
+function toDatetimeLocal(value: string | null): string {
+  if (!value) {
+    return "";
+  }
+  const date = new Date(value);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+export function HrJobForm({
+  mode,
+  job,
+  categories,
+  tags,
+}: {
+  mode: "create" | "edit";
+  job?: HrJob;
+  categories: CatalogCategory[];
+  tags: Tag[];
+}) {
+  const router = useRouter();
+
+  const [form, setForm] = useState({
+    title: job?.title ?? "",
+    category_id: String(job?.category.id ?? categories[0]?.id ?? ""),
+    job_type: job?.job_type ?? "fulltime",
+    description: job?.description ?? "",
+    requirements: job?.requirements ?? "",
+    location: job?.location ?? "",
+    timezone: job?.timezone ?? "",
+    salary_min: job?.salary_min != null ? String(job.salary_min) : "",
+    salary_max: job?.salary_max != null ? String(job.salary_max) : "",
+    currency: job?.currency ?? "",
+    expires_at: toDatetimeLocal(job?.expires_at ?? null),
+  });
+  const [selectedTagIds, setSelectedTagIds] = useState<number[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  function update<K extends keyof typeof form>(key: K, value: string) {
+    setForm((current) => ({ ...current, [key]: value }));
+  }
+
+  function toggleTag(id: number) {
+    setSelectedTagIds((current) =>
+      current.includes(id) ? current.filter((value) => value !== id) : [...current, id],
+    );
+  }
+
+  function buildPayload(): HrJobInput {
+    return {
+      title: form.title.trim(),
+      category_id: Number(form.category_id),
+      job_type: form.job_type,
+      description: form.description,
+      requirements: form.requirements,
+      location: form.location.trim(),
+      timezone: form.timezone.trim() || null,
+      salary_min: form.salary_min === "" ? null : Number(form.salary_min),
+      salary_max: form.salary_max === "" ? null : Number(form.salary_max),
+      currency: form.currency || null,
+      expires_at: form.expires_at ? new Date(form.expires_at).toISOString() : null,
+      tag_ids: selectedTagIds,
+    };
+  }
+
+  async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setPending(true);
+    setError(null);
+    try {
+      const payload = buildPayload();
+      const saved = mode === "create"
+        ? await createHrJob(payload)
+        : await updateHrJob(job!.id, payload);
+      router.replace(`/hr?updated=${saved.id}`);
+      router.refresh();
+    } catch (caught) {
+      if (caught instanceof ApiError) {
+        setError(
+          caught.details.length > 0
+            ? caught.details.map((detail) => `${detail.field}: ${detail.reason}`).join("; ")
+            : caught.message,
+        );
+      } else {
+        setError("Lưu thất bại");
+      }
+      setPending(false);
+    }
+  }
+
+  return (
+    <form onSubmit={onSubmit} className="space-y-5">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <label className="flex flex-col gap-1 text-sm sm:col-span-2">
+          <span className="text-slate-600">Tiêu đề</span>
+          <input
+            required
+            maxLength={200}
+            value={form.title}
+            onChange={(event) => update("title", event.target.value)}
+            className="rounded-lg border border-slate-300 px-3 py-2"
+          />
+        </label>
+
+        <label className="flex flex-col gap-1 text-sm">
+          <span className="text-slate-600">Danh mục</span>
+          <select
+            required
+            value={form.category_id}
+            onChange={(event) => update("category_id", event.target.value)}
+            className="rounded-lg border border-slate-300 px-3 py-2"
+          >
+            {categories.map((category) => (
+              <option key={category.id} value={category.id}>
+                {category.name}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="flex flex-col gap-1 text-sm">
+          <span className="text-slate-600">Loại hình</span>
+          <select
+            value={form.job_type}
+            onChange={(event) => update("job_type", event.target.value)}
+            className="rounded-lg border border-slate-300 px-3 py-2"
+          >
+            {JOB_TYPES.map((type) => (
+              <option key={type.value} value={type.value}>
+                {type.label}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="flex flex-col gap-1 text-sm">
+          <span className="text-slate-600">Địa điểm (bắt buộc)</span>
+          <input
+            required
+            maxLength={150}
+            value={form.location}
+            onChange={(event) => update("location", event.target.value)}
+            className="rounded-lg border border-slate-300 px-3 py-2"
+          />
+        </label>
+
+        <label className="flex flex-col gap-1 text-sm">
+          <span className="text-slate-600">Múi giờ</span>
+          <input
+            maxLength={50}
+            value={form.timezone}
+            onChange={(event) => update("timezone", event.target.value)}
+            placeholder="UTC+7"
+            className="rounded-lg border border-slate-300 px-3 py-2"
+          />
+        </label>
+
+        <label className="flex flex-col gap-1 text-sm">
+          <span className="text-slate-600">Lương từ</span>
+          <input
+            type="number"
+            min={0}
+            step="0.01"
+            value={form.salary_min}
+            onChange={(event) => update("salary_min", event.target.value)}
+            className="rounded-lg border border-slate-300 px-3 py-2"
+          />
+        </label>
+
+        <label className="flex flex-col gap-1 text-sm">
+          <span className="text-slate-600">Lương tới</span>
+          <input
+            type="number"
+            min={0}
+            step="0.01"
+            value={form.salary_max}
+            onChange={(event) => update("salary_max", event.target.value)}
+            className="rounded-lg border border-slate-300 px-3 py-2"
+          />
+        </label>
+
+        <label className="flex flex-col gap-1 text-sm">
+          <span className="text-slate-600">Tiền tệ</span>
+          <select
+            value={form.currency}
+            onChange={(event) => update("currency", event.target.value)}
+            className="rounded-lg border border-slate-300 px-3 py-2"
+          >
+            <option value="">Không chọn</option>
+            {CURRENCIES.map((currency) => (
+              <option key={currency} value={currency}>
+                {currency}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="flex flex-col gap-1 text-sm">
+          <span className="text-slate-600">Hạn nộp</span>
+          <input
+            type="datetime-local"
+            value={form.expires_at}
+            onChange={(event) => update("expires_at", event.target.value)}
+            className="rounded-lg border border-slate-300 px-3 py-2"
+          />
+        </label>
+      </div>
+
+      <label className="flex flex-col gap-1 text-sm">
+        <span className="text-slate-600">Mô tả công việc</span>
+        <textarea
+          required
+          rows={6}
+          value={form.description}
+          onChange={(event) => update("description", event.target.value)}
+          className="rounded-lg border border-slate-300 px-3 py-2"
+        />
+      </label>
+
+      <label className="flex flex-col gap-1 text-sm">
+        <span className="text-slate-600">Yêu cầu</span>
+        <textarea
+          required
+          rows={5}
+          value={form.requirements}
+          onChange={(event) => update("requirements", event.target.value)}
+          className="rounded-lg border border-slate-300 px-3 py-2"
+        />
+      </label>
+
+      <fieldset className="text-sm">
+        <legend className="text-slate-600">Tags</legend>
+        <div className="mt-2 flex flex-wrap gap-3">
+          {tags.map((tag) => (
+            <label key={tag.id} className="flex items-center gap-2 text-slate-700">
+              <input
+                type="checkbox"
+                checked={selectedTagIds.includes(tag.id)}
+                onChange={() => toggleTag(tag.id)}
+              />
+              {tag.name}
+            </label>
+          ))}
+          {tags.length === 0 ? (
+            <p className="text-slate-500">Chưa có tag nào trong hệ thống.</p>
+          ) : null}
+        </div>
+      </fieldset>
+
+      {error ? (
+        <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+          {error}
+        </p>
+      ) : null}
+
+      <div className="flex items-center gap-3">
+        <button
+          type="submit"
+          disabled={pending}
+          className="rounded-lg bg-blue-600 px-5 py-2 font-medium text-white hover:bg-blue-700 disabled:opacity-60"
+        >
+          {pending ? "Đang lưu..." : mode === "create" ? "Tạo tin (nháp)" : "Lưu thay đổi"}
+        </button>
+        <a href="/hr" className="text-sm text-slate-600 hover:text-slate-900">
+          Huỷ
+        </a>
+      </div>
+
+      {mode === "edit" && job ? (
+        <p className="text-xs text-slate-500">
+          Sửa nội dung quan trọng của tin đang hiển thị sẽ đưa tin về trạng thái chờ duyệt.
+        </p>
+      ) : null}
+    </form>
+  );
+}

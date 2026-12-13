@@ -61,3 +61,46 @@ export type ApiErrorBody = {
     details?: { field: string; reason: string }[] | null;
   };
 };
+
+export type CurrentUser = {
+  id: number;
+  role: "hr" | "admin" | string;
+  name: string;
+  email: string;
+  company_name: string | null;
+  status: "pending" | "active" | "blocking" | "blocked" | "unblocking" | string;
+  created_at: string;
+};
+
+export type HrJob = {
+  id: number;
+  title: string;
+  slug: string;
+  category: Category;
+  job_type: string;
+  location: string | null;
+  timezone: string | null;
+  salary_min: number | null;
+  salary_max: number | null;
+  currency: string | null;
+  description: string;
+  requirements: string;
+  status: string;
+  rejection_reason: string | null;
+  views: number;
+  expires_at: string | null;
+  tags: string[];
+  created_at: string;
+  updated_at: string;
+};
+
+export type HrStats = {
+  total: number;
+  draft: number;
+  pending: number;
+  approved: number;
+  rejected: number;
+  closed: number;
+  hidden: number;
+  expired: number;
+};

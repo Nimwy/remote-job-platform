@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
 
+import { LogoutButton } from "@/components/LogoutButton";
+import { currentUser } from "@/lib/auth";
+
 import "./globals.css";
 
 const siteName = process.env.NEXT_PUBLIC_SITE_NAME ?? "Remote Job Platform";
@@ -13,7 +16,9 @@ export const metadata: Metadata = {
     "Tìm việc làm IT remote cho thị trường Việt Nam: lọc theo danh mục, tag, loại hình, lương và múi giờ.",
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const user = await currentUser();
+
   return (
     <html lang="vi">
       <body className="min-h-screen antialiased">
@@ -22,10 +27,33 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <a href="/" className="text-lg font-semibold text-slate-900">
               {siteName}
             </a>
-            <nav className="text-sm text-slate-600">
+            <nav className="flex items-center gap-4 text-sm text-slate-600">
               <a href="/" className="hover:text-slate-900">
                 Việc làm
               </a>
+              {user ? (
+                <>
+                  {user.role === "hr" ? (
+                    <a href="/hr" className="hover:text-slate-900">
+                      Khu vực HR
+                    </a>
+                  ) : null}
+                  <span className="hidden text-slate-400 sm:inline">{user.email}</span>
+                  <LogoutButton />
+                </>
+              ) : (
+                <>
+                  <a href="/login" className="hover:text-slate-900">
+                    Đăng nhập
+                  </a>
+                  <a
+                    href="/register"
+                    className="rounded-lg bg-slate-900 px-3 py-1.5 font-medium text-white hover:bg-slate-800"
+                  >
+                    Đăng ký HR
+                  </a>
+                </>
+              )}
             </nav>
           </div>
         </header>

@@ -2,7 +2,10 @@
 
 Next.js 16 (App Router) + React 19 + TypeScript + Tailwind CSS 4.
 
-Slice hiện tại: **public** — danh sách việc làm có bộ lọc/phân trang và trang chi tiết.
+Slice hiện tại:
+- **Public** — danh sách việc làm (bộ lọc, phân trang) + chi tiết.
+- **Auth** — đăng nhập, đăng ký HR, đăng xuất, Google entry.
+- **HR** — dashboard + thống kê, danh sách tin và thao tác, tạo/sửa tin.
 
 ## Chạy local
 
@@ -56,8 +59,26 @@ src/
 | `npm run start` | chạy bản build |
 | `npm run lint` | ESLint (chưa cấu hình — thêm khi port đủ screen) |
 
+## Routes
+
+| Route | Mô tả |
+|---|---|
+| `/` | danh sách job public |
+| `/jobs/[id]` | chi tiết job |
+| `/login`, `/register` | đăng nhập / đăng ký HR |
+| `/hr` | dashboard HR: thống kê + danh sách tin |
+| `/hr/jobs/new` | tạo tin (nháp) |
+| `/hr/jobs/[id]/edit` | sửa tin |
+
+## Ghi chú SSR
+
+- Server component gọi trực tiếp service bằng `API_INTERNAL_URL` (job) và `AUTH_INTERNAL_URL` (auth),
+  chuyển tiếp cookie đọc từ `next/headers`.
+- Trình duyệt dùng `/api/...` qua rewrite; `next.config.ts` route `/api/auth/**` và
+  `/api/admin/users/**` sang auth-service, còn lại sang job-service.
+
 ## Slice tiếp theo
 
-- Auth: login/register/Google, trang `/hr`, `/admin`.
-- TanStack Query + React Hook Form + Zod (đã có trong dự án Python, thêm khi cần form).
+- Admin: duyệt HR, duyệt/từ chối/ẩn tin, quản lý category/tag.
 - i18n `next-intl`, SEO JSON-LD, slug URL (`/jobs/{slug}-{id}`).
+- TanStack Query + React Hook Form + Zod khi form/cache phức tạp hơn.

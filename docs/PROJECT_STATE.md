@@ -45,6 +45,8 @@ Job Service read/sync + Auth Service register/login/refresh/admin/projection out
 - CI job for frontend (`npm ci` + `npm run build`)
 - Nginx gateway in compose routing `/api/auth/**` and `/api/**`, blocking `/actuator`
 - Actuator (health/info/metrics) and `X-Request-Id` correlation with MDC logging
+- Frontend slice 2: login/register/logout, Google entry, HR dashboard with stats, job list actions,
+  create/edit job form, pending-account notice
 - Auth Service rate limiting for login/register/refresh/change-password
 - `POST /api/auth/change-password` with session revocation
 - `infrastructure/docker-compose.yml`: PostgreSQL + auth-service + job-service with healthchecks
@@ -60,7 +62,7 @@ Job Service read/sync + Auth Service register/login/refresh/admin/projection out
 Microservices, Monorepo. Auth Service owns users/sessions/contacts; Job Service owns jobs/catalog plus read-only `hr_profiles`/`hr_profile_contacts` projections. Services communicate via internal REST (projection sync) and JWT (JWKS).
 
 ## Next Step
-- Frontend slice 2: auth (login/register/Google) and HR area.
+- Frontend slice 3: Admin area (HR approval, job moderation, catalog).
 - Replace dev RSA key pair with stable keys/JWKS.
 - Production TLS (Nginx 443 + Certbot).
 - Add Admin HR listing in Job Service (needs projection data such as job_count).

@@ -210,3 +210,13 @@
 - Mỗi request có `X-Request-Id` (dùng lại nếu hợp lệ, ngược lại sinh mới), trả về client và log qua MDC.
 - Health check chính vẫn là `/api/health` (kiểm tra DB); Actuator health là phụ.
 - Chưa thêm Prometheus/Grafana/distributed tracing.
+
+## D-028 — Frontend slice 2: auth + HR area
+- Dùng cookie backend qua same-origin: client gửi `/api/...` → Next rewrite → service; không cần CORS.
+- SSR đọc cookie bằng `next/headers` và chuyển tiếp `Cookie` header tới service.
+- Auth paths (`/api/auth/*`) gọi **auth-service** (`AUTH_INTERNAL_URL`); path còn lại gọi job-service.
+  Lỗi đầu tiên của slice này là SSR gọi `/api/auth/me` vào job-service → 404; đã tách base URL.
+- Form dùng React state thường, chưa thêm TanStack Query/RHF/Zod (thêm khi cần cache/validation phức tạp).
+- `/hr` yêu cầu đăng nhập; HR chưa `active` thấy thông báo chờ duyệt thay vì lỗi 403.
+- Trang `/login` và `/register` redirect nếu đã đăng nhập.
+- Google login dùng link trực tiếp `/api/auth/google/login` (browser điều hướng, backend set cookie).
