@@ -9,6 +9,8 @@ import java.util.Locale;
 import java.util.Set;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -27,6 +29,7 @@ import jakarta.servlet.http.HttpServletResponse;
  * 2. Security headers: chống MIME sniffing, framing, rò rỉ referrer, và HSTS khi bật.
  */
 @Component
+@Order(Ordered.HIGHEST_PRECEDENCE)
 public class RequestGuardFilter extends OncePerRequestFilter {
 
     private static final Set<String> UNSAFE_METHODS = Set.of("POST", "PUT", "PATCH", "DELETE");
@@ -49,6 +52,8 @@ public class RequestGuardFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request,
                                     HttpServletResponse response,
                                     FilterChain filterChain) throws ServletException, IOException {
+        applySecurityHeaders(response);
+
         if (UNSAFE_METHODS.contains(request.getMethod()) && !originAllowed(request)) {
             response.setStatus(HttpServletResponse.SC_FORBIDDEN);
             response.setContentType(MediaType.APPLICATION_JSON_VALUE);
@@ -60,11 +65,17 @@ public class RequestGuardFilter extends OncePerRequestFilter {
         }
 
         filterChain.doFilter(request, response);
+    }
 
+    /** Đặt trước filter chain để cả response lỗi (4xx/5xx) cũng có header bảo mật. */
+    private void applySecurityHeaders(HttpServletResponse response) {
         response.setHeader("X-Content-Type-Options", "nosniff");
         response.setHeader("X-Frame-Options", "DENY");
         response.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
         response.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+        // API chỉ trả JSON: chặn mọi tài nguyên, chặn framing/base-uri.
+        response.setHeader("Content-Security-Policy",
+                "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
         if (hstsEnabled) {
             response.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
         }

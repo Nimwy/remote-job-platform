@@ -120,20 +120,35 @@ RSA key pair hiện sinh lúc khởi động (dev). Production cần key cố đ
 - Distributed rate limiting.
 - Audit log bảo mật (ai khoá HR, ai duyệt job).
 
-## 16. Kế hoạch CORS (khi có frontend)
+## 16. CORS
 
-Hiện chưa cấu hình CORS vì chưa có frontend gọi cross-origin. Khi làm:
+Đã cấu hình tường minh trong `CorsConfig` của cả 2 service (`/api/**`):
 
-- Allowlist tường minh origin frontend (`ALLOWED_ORIGINS`), không dùng `*`.
-- `allowCredentials = true` (vì dùng cookie) → bắt buộc origin cụ thể.
-- Chỉ cho method/header thực dùng (`GET/POST/PATCH/DELETE`, `Content-Type`).
-- Không coi CORS là CSRF protection — CSRF đã có `RequestGuardFilter`.
+- Allowlist từ `ALLOWED_ORIGINS` (mặc định dev `http://localhost:3000,http://localhost:3100`).
+- Không bao giờ dùng `*`; `allowCredentials = true` vì auth dùng cookie.
+- Method: `GET/POST/PATCH/PUT/DELETE/OPTIONS`; header: `Content-Type`, `X-Request-Id`;
+  expose `X-Request-Id`. `X-Internal-Token` **không** nằm trong allowlist CORS
+  (chỉ service-to-service, không bao giờ từ browser).
+- Origin lạ bị Spring CORS từ chối (403), không trả `Access-Control-Allow-Origin`.
+- CORS không thay thế CSRF: `RequestGuardFilter` vẫn kiểm Origin/Referer cho request thay đổi trạng thái.
 
-## 17. Kế hoạch CSP (khi có frontend)
+## 17. CSP và header bảo mật
 
-- Chỉ đặt CSP sau khi biết asset/font/script thực tế của Next.js.
-- Tối thiểu: `default-src 'self'`, `frame-ancestors 'none'`, `object-src 'none'`.
-- Không copy CSP mẫu mà chưa kiểm tra inline script/style của Next.
+- API (cả 2 service) trả `Content-Security-Policy: default-src 'none'; frame-ancestors 'none';
+  base-uri 'none'; form-action 'none'` — API chỉ trả JSON, không cần tài nguyên nào.
+- Header được đặt **trước** filter chain để cả response 4xx/5xx đều có.
+- Kèm `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`,
+  `Permissions-Policy`, HSTS khi bật.
+- CSP cho **frontend** chưa đặt ở Nginx: Next.js dùng inline script (JSON-LD, bootstrap) nên CSP strict
+  cần nonce/hash. Sẽ làm cùng lúc với nonce middleware, tránh làm hỏng trang.
+
+## 17a. Giới hạn request body
+
+- `RequestBodySizeFilter` chặn body > 1 MB (413 `http_413`), kiểm tra `Content-Length`
+  và bọc stream cho request chunked.
+- Tomcat chỉ áp `max-http-form-post-size` cho form, nên filter này là lớp thực thi cho JSON.
+- `server.error.include-message=never`, `include-stacktrace=never` — lỗi mặc định không lộ chi tiết.
+- Nginx đặt `client_max_body_size 2m` làm backstop, để app trả JSON 413 (1 MB) cho client thay vì HTML của Nginx.
 
 ## 18. Quản lý khoá JWT
 
@@ -145,9 +160,10 @@ Hiện chưa cấu hình CORS vì chưa có frontend gọi cross-origin. Khi là
   còn cache key cũ → verify fail tạm thời. Đổi kid để JWKS trả key mới ngay.
 - Không commit private key; chỉ đặt trong `.env.production` (chmod 600) hoặc secret manager.
 
-## 19. Kế hoạch mTLS giữa service
+## 19. mTLS giữa service
 
-`X-Internal-Token` là biện pháp phase 1. Khi chạy nhiều service:
+`X-Internal-Token` là biện pháp phase 1; so sánh bằng `MessageDigest.isEqual` (constant-time),
+token rỗng luôn bị từ chối. Khi chạy nhiều service:
 - mTLS giữa auth-service ↔ job-service (hoặc service mesh).
 - Token nội bộ vẫn giữ như lớp phòng thủ thứ hai.
 

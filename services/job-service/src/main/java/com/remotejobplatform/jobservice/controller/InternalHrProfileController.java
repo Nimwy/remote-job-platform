@@ -1,5 +1,8 @@
 package com.remotejobplatform.jobservice.controller;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -30,9 +33,22 @@ public class InternalHrProfileController {
     public HrProfileSyncResponse sync(@PathVariable Long hrUserId,
                                       @RequestHeader(value = "X-Internal-Token", required = false) String token,
                                       @RequestBody HrProfileSyncRequest request) {
-        if (internalToken.isBlank() || token == null || !internalToken.equals(token)) {
+        if (!isAuthorized(token)) {
             throw new ApiException(401, "internal.unauthorized", "Unauthorized");
         }
         return hrProfileSyncService.sync(hrUserId, request);
+    }
+
+    /**
+     * So sánh constant-time để không rò rỉ thông tin qua thời gian phản hồi.
+     * Token rỗng ở cấu hình thì luôn từ chối.
+     */
+    private boolean isAuthorized(String token) {
+        if (internalToken == null || internalToken.isBlank() || token == null) {
+            return false;
+        }
+        return MessageDigest.isEqual(
+                internalToken.getBytes(StandardCharsets.UTF_8),
+                token.getBytes(StandardCharsets.UTF_8));
     }
 }

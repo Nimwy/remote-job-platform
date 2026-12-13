@@ -260,3 +260,13 @@
 - Rate limit chuyển sang env (`RATE_LIMIT_*_LIMIT`), dev compose nới 1000 để chạy e2e;
   production giữ default.
 - `output: standalone` chỉ bật khi `NEXT_STANDALONE=1` (Docker), để `next start` dùng bình thường khi test.
+
+## D-034 — Hardening HTTP
+- `CorsConfig` tường minh cho `/api/**` ở cả 2 service; allowlist `ALLOWED_ORIGINS`, credentials,
+  không `*`, không cho `X-Internal-Token` qua CORS.
+- CSP `default-src 'none'` cho API; header bảo mật đặt trước filter chain để áp cả response lỗi.
+- `RequestBodySizeFilter` 1 MB (413) — kiểm tra Content-Length + bọc stream cho chunked.
+  Tomcat form-size không áp cho JSON nên cần filter riêng.
+- `InternalHrProfileController` so sánh token constant-time, token rỗng luôn từ chối.
+- Tắt `include-message`/`include-stacktrace` của Spring để không lộ chi tiết lỗi mặc định.
+- CSP cho frontend hoãn lại: cần nonce/hash cho inline script của Next.js.
