@@ -242,3 +242,16 @@ Job UI build stack + frontend, cài Chromium, chạy test, upload trace khi fail
 
 Dev compose nới rate limit (`RATE_LIMIT_*_LIMIT=1000`) để chạy nhiều lần đăng nhập.
 Production không set các biến này → dùng default trong code (10/60s login, ...).
+
+## 13. Frontend unit tests (Vitest)
+
+```bash
+cd frontend
+npm test
+```
+
+- Chạy `vitest run`, environment `node`, alias `@` → `src`.
+- Phạm vi: `src/lib/jobUrl.test.ts` (slug/id), `src/lib/site.test.ts` (canonical/hreflang),
+  `src/lib/format.test.ts` (salary/contact link).
+- CI frontend chạy `npm test` trước `npm run build`.
+- Component/UI dùng Playwright ở mục 12; chưa thêm Testing Library/jsdom.

@@ -55,6 +55,7 @@ Job Service read/sync + Auth Service register/login/refresh/admin/projection out
 - Frontend SEO: slug URLs `/jobs/{slug}-{id}`, canonical/OpenGraph, JSON-LD (WebSite, ItemList,
   JobPosting, BreadcrumbList), dynamic `sitemap.xml` and `robots.txt`
 - Playwright UI e2e (18 tests) with CI job `frontend-ui`
+- Vitest unit tests (14 tests) for URL, site metadata and format helpers; run in CI
 - HTTP hardening: explicit CORS, API CSP, 1 MB body limit (413), constant-time internal token,
   no default error details
 - Observability: Micrometer Prometheus metrics, business counters, Prometheus + Grafana compose
@@ -82,7 +83,6 @@ Job Service read/sync + Auth Service register/login/refresh/admin/projection out
 Microservices, Monorepo. Auth Service owns users/sessions/contacts; Job Service owns jobs/catalog plus read-only `hr_profiles`/`hr_profile_contacts` projections. Services communicate via internal REST (projection sync) and JWT (JWKS).
 
 ## Next Step
-- Frontend unit tests (Vitest) — quality parity.
 - OpenAPI/Swagger internal docs.
 - Production go-live (domain, cert, deployment).
 - Optional: distributed rate limiting (Redis); OpenTelemetry tracing.

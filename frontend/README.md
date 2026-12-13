@@ -59,6 +59,7 @@ src/
 | `npm run build` | build production + type check |
 | `npm run start` | chạy bản build |
 | `npm run lint` | ESLint (chưa cấu hình — thêm khi port đủ screen) |
+| `npm test` | Vitest unit tests (logic thuần) |
 | `npm run test:e2e` | Playwright UI e2e (cần stack + `E2E_ADMIN_*`) |
 
 ## Routes
@@ -109,7 +110,6 @@ Chi tiết: `docs/TESTING.md` mục 12.
 
 ## Slice tiếp theo
 
-- Frontend unit tests (Vitest).
 - OpenAPI/Swagger nội bộ.
 - TanStack Query + React Hook Form + Zod khi form/cache phức tạp hơn.
 

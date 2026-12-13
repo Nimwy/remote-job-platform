@@ -323,3 +323,8 @@
 - HR job form có `beforeunload` guard khi có thay đổi chưa lưu.
 - Description/requirements render qua `RichText` (bullet list), không render HTML thô.
 - Client API 401 (trừ login/register/refresh/Google) gọi handler redirect về `/login` giữ locale.
+
+## D-041 — Frontend unit tests bằng Vitest
+- Thêm Vitest (node environment) cho logic thuần: `jobUrl`, `site`, `format`.
+- Chưa dùng Testing Library/jsdom; component/UI đã có Playwright e2e.
+- CI frontend chạy `npm test` trước `npm run build`.
