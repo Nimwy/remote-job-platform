@@ -147,7 +147,10 @@ cd services/auth-service && ./mvnw test
 - Không commit `infrastructure/.env`.
 - Rate limiter hiện in-memory theo instance; nhiều instance cần Redis.
 
-## 11. Production
+> **Lưu ý:** mục 11 mô tả bản Docker, được giữ nguyên trên nhánh `deploy/docker`.
+> `main` dùng mô hình native ở mục 12 cho VPS 1 GB.
+
+## 11. Production (Docker — nhánh `deploy/docker`)
 
 Mô hình: image build bởi CI (GHCR) → server pull → `docker compose -f docker-compose.prod.yml up -d`.
 
@@ -290,6 +293,9 @@ effective_cache_size = 256MB
 # -> dist/remote-job-native-<sha>.tar.gz (+ .sha256): auth/app.jar, job/app.jar, frontend standalone
 scp dist/remote-job-native-<sha>.tar.gz user@<vps>:/tmp/
 ```
+
+Có thể build trên GitHub Actions: chạy workflow **Release Native** (`workflow_dispatch`) hoặc push tag `v*`,
+rồi tải artifact `remote-job-native-<sha>`.
 
 ### 12.3 Cài release + env (user deploy)
 
