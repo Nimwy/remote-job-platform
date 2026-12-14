@@ -343,3 +343,12 @@
 - Release đóng gói bằng `deploy/native/package-release.sh` (jar + standalone tarball), cài bằng
   `install-release.sh` theo thư mục versioned + symlink `current` để rollback nhanh.
 - Hikari pool/Tomcat threads cấu hình qua env (VPS: pool 4, threads 10); Swagger/Prometheus tắt trên VPS.
+
+## D-044 — Migration dữ liệu từ bản Python
+- Script `scripts/legacy-migration/migrate.py` chạy trong container Python cùng network Postgres,
+  không cần cài psycopg2 trên host.
+- Giữ nguyên id, password hash Argon2id, google_id, avatar, timestamps; role/status chuyển UPPERCASE.
+- HR users được tạo projection `hr_profiles` + `hr_profile_contacts` để job cũ giữ FK.
+- `sessions` không migrate — JWT/refresh cũ không dùng được với khoá mới, buộc đăng nhập lại.
+- Dedupe `user_contacts` theo channel và `job_views` theo `(job_id, visitor_key)`.
+- Đã chạy thử với dump production: 3 users, 2 jobs, 257 views, 0 job mồ côi, login hash cũ 200.

@@ -59,6 +59,8 @@ Job Service read/sync + Auth Service register/login/refresh/admin/projection out
 - Internal OpenAPI/Swagger for both services (springdoc), blocked at the gateway
 - Docker deployment preserved on branch `deploy/docker` (3fea92d); `main` adds native VPS
   packaging (systemd units, release tarball, host Nginx config, resource-capped JVM/Hikari/Tomcat)
+- Legacy migration script verified against a production dump (users/jobs/catalog/views),
+  including Spring-compatible Argon2 password hashes
 - HTTP hardening: explicit CORS, API CSP, 1 MB body limit (413), constant-time internal token,
   no default error details
 - Observability: Micrometer Prometheus metrics, business counters, Prometheus + Grafana compose
