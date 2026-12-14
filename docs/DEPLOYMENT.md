@@ -248,3 +248,113 @@ docker compose -f docker-compose.prod.yml --env-file .env.production \
 - [ ] Backup đã chạy thử và restore đã được kiểm tra
 - [ ] `/actuator/**`, `/v3/api-docs`, `/swagger-ui*` trả 404 qua gateway
 - [ ] `frontend` image chạy được (`GET /` trả 200), SSR gọi đúng `API_INTERNAL_URL`/`AUTH_INTERNAL_URL`
+
+## 12. Native trên VPS 1 GB / 1 CPU (không Docker)
+
+Áp dụng cho VPS hiện tại (961 MiB RAM, 1 vCPU, swap 2 GB, disk trống ~7 GB).
+Docker daemon quá nặng cho máy này nên production chạy native như bản cũ:
+Postgres host + 2 jar systemd + Next standalone systemd, Nginx host làm edge (giữ Certbot).
+
+Nhánh `deploy/docker` giữ nguyên bản Docker để lấy lại nếu nâng cấp VPS sau này.
+
+### 12.1 Chuẩn bị máy
+
+```bash
+# Thêm 1 GB swap (tổng 3 GB), giảm swappiness
+sudo fallocate -l 1G /swapfile2 && sudo chmod 600 /swapfile2
+sudo mkswap /swapfile2 && sudo swapon /swapfile2
+echo '/swapfile2 none swap sw 0 0' | sudo tee -a /etc/fstab
+sudo sysctl -w vm.swappiness=30
+echo 'vm.swappiness=30' | sudo tee /etc/sysctl.d/99-swappiness.conf
+
+# Runtime: JRE 21 + Node 22 (/usr/bin/node từ NodeSource)
+sudo apt-get update && sudo apt-get install -y openjdk-21-jre-headless
+node --version   # cần /usr/bin/node (systemd unit dùng đường dẫn này)
+```
+
+Giảm Postgres host (chỉ áp khi dừng app cũ, ở bước cutover):
+
+```ini
+# /etc/postgresql/16/main/postgresql.conf
+shared_buffers = 64MB
+work_mem = 2MB
+maintenance_work_mem = 32MB
+max_connections = 50
+effective_cache_size = 256MB
+```
+
+### 12.2 Đóng gói release (máy build, KHÔNG build trên VPS)
+
+```bash
+./deploy/native/package-release.sh
+# -> dist/remote-job-native-<sha>.tar.gz (+ .sha256): auth/app.jar, job/app.jar, frontend standalone
+scp dist/remote-job-native-<sha>.tar.gz user@<vps>:/tmp/
+```
+
+### 12.3 Cài release + env (user deploy)
+
+```bash
+APP_HOME="$HOME/remote-job-platform"
+mkdir -p "$APP_HOME/env" && chmod 700 "$APP_HOME/env"
+cp current/deploy/native/env/auth.env.example     "$APP_HOME/env/auth.env"
+cp current/deploy/native/env/job.env.example      "$APP_HOME/env/job.env"
+cp current/deploy/native/env/frontend.env.example "$APP_HOME/env/frontend.env"
+# Điền secret vào 3 file trên rồi: chmod 600 "$APP_HOME"/env/*.env
+
+"current/deploy/native/install-release.sh" /tmp/remote-job-native-<sha>.tar.gz
+sudo install -m 644 current/deploy/native/services/*.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable remote-job-auth remote-job-job remote-job-frontend
+```
+
+Tạo DB trên Postgres host (một lần):
+
+```bash
+sudo -u postgres psql -c "CREATE ROLE remotejob LOGIN PASSWORD '<secret>';"
+sudo -u postgres psql -c "CREATE DATABASE auth_service OWNER remotejob;"
+sudo -u postgres psql -c "CREATE DATABASE job_service OWNER remotejob;"
+```
+
+### 12.4 Khởi động tuần tự (1 CPU, JVM chậm)
+
+```bash
+sudo systemctl start remote-job-auth
+# chờ: curl -fs http://127.0.0.1:8081/api/health
+sudo systemctl start remote-job-job
+# chờ: curl -fs http://127.0.0.1:8080/api/health
+sudo systemctl start remote-job-frontend
+# chờ: curl -fs http://127.0.0.1:3100/vi/login
+free -h && docker --version 2>/dev/null || true
+dmesg -T | grep -i oom | tail -5
+```
+
+Giới hạn tài nguyên nằm trong systemd unit: JVM `-Xmx176m` SerialGC 1 CPU,
+Node `--max-old-space-size=128`, Hikari pool 4, Tomcat 10 thread (qua env).
+
+### 12.5 Nginx + backup
+
+```bash
+sudo cp /etc/nginx/sites-available/remoteit /etc/nginx/sites-available/remoteit.old
+sudo install -m 644 current/deploy/native/nginx/devremote.cc.conf \
+  /etc/nginx/sites-available/remote-job-platform
+sudo ln -sf /etc/nginx/sites-available/remote-job-platform /etc/nginx/sites-enabled/remote-job-platform
+sudo nginx -t && sudo systemctl reload nginx
+
+(crontab -l 2>/dev/null; echo "0 2 * * * $HOME/remote-job-platform/current/deploy/native/backup.sh >> $HOME/backups/backup.log 2>&1") | crontab -
+```
+
+### 12.6 Cập nhật phiên bản & rollback
+
+```bash
+# Cập nhật: đóng gói release mới -> scp -> install-release.sh -> restart tuần tự
+sudo systemctl restart remote-job-auth
+sudo systemctl restart remote-job-job
+sudo systemctl restart remote-job-frontend
+
+# Rollback code: trỏ symlink về release cũ rồi restart
+ln -sfn releases/<sha-cu> current.new && mv -Tf current.new current
+sudo systemctl restart remote-job-auth remote-job-job remote-job-frontend
+```
+
+Rollback toàn bộ sang app cũ: xem quy trình cutover ở Bước 5/6 trong kế hoạch triển khai
+(trả Nginx config cũ, bật lại PM2/systemd cũ). Không xoá DB cũ trước 7 ngày ổn định.

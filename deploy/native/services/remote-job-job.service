@@ -1,0 +1,24 @@
+# systemd unit — job-service (Java 21, VPS 1 CPU / 1 GB RAM).
+# Cài đặt: sudo install -m 644 deploy/native/services/remote-job-job.service /etc/systemd/system/
+[Unit]
+Description=Remote Job Platform job-service
+After=network.target postgresql.service remote-job-auth.service
+Wants=postgresql.service remote-job-auth.service
+
+[Service]
+Type=simple
+User=deploy
+Group=deploy
+WorkingDirectory=/home/deploy/remote-job-platform/current/job
+EnvironmentFile=/home/deploy/remote-job-platform/env/job.env
+Environment="JAVA_TOOL_OPTIONS=-Xms64m -Xmx176m -XX:MaxMetaspaceSize=96m -XX:ReservedCodeCacheSize=48m -XX:+UseSerialGC -XX:ActiveProcessorCount=1 -Xss512k"
+ExecStart=/usr/lib/jvm/java-21-openjdk-amd64/bin/java -jar /home/deploy/remote-job-platform/current/job/app.jar
+Restart=always
+RestartSec=5
+MemoryMax=512M
+NoNewPrivileges=true
+PrivateTmp=true
+SyslogIdentifier=remote-job-job
+
+[Install]
+WantedBy=multi-user.target

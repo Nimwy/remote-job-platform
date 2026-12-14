@@ -1,0 +1,25 @@
+# systemd unit — auth-service (Java 21, VPS 1 CPU / 1 GB RAM).
+# Cài đặt: sudo install -m 644 deploy/native/services/remote-job-auth.service /etc/systemd/system/
+[Unit]
+Description=Remote Job Platform auth-service
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=deploy
+Group=deploy
+WorkingDirectory=/home/deploy/remote-job-platform/current/auth
+EnvironmentFile=/home/deploy/remote-job-platform/env/auth.env
+# Giới hạn RAM cho VPS 1 GB: heap 176m + metaspace dự phòng, GC serial tốn ít RAM/CPU hơn G1.
+Environment="JAVA_TOOL_OPTIONS=-Xms64m -Xmx176m -XX:MaxMetaspaceSize=96m -XX:ReservedCodeCacheSize=48m -XX:+UseSerialGC -XX:ActiveProcessorCount=1 -Xss512k"
+ExecStart=/usr/lib/jvm/java-21-openjdk-amd64/bin/java -jar /home/deploy/remote-job-platform/current/auth/app.jar
+Restart=always
+RestartSec=5
+MemoryMax=512M
+NoNewPrivileges=true
+PrivateTmp=true
+SyslogIdentifier=remote-job-auth
+
+[Install]
+WantedBy=multi-user.target

@@ -57,6 +57,8 @@ Job Service read/sync + Auth Service register/login/refresh/admin/projection out
 - Playwright UI e2e (18 tests) with CI job `frontend-ui`
 - Vitest unit tests (14 tests) for URL, site metadata and format helpers; run in CI
 - Internal OpenAPI/Swagger for both services (springdoc), blocked at the gateway
+- Docker deployment preserved on branch `deploy/docker` (3fea92d); `main` adds native VPS
+  packaging (systemd units, release tarball, host Nginx config, resource-capped JVM/Hikari/Tomcat)
 - HTTP hardening: explicit CORS, API CSP, 1 MB body limit (413), constant-time internal token,
   no default error details
 - Observability: Micrometer Prometheus metrics, business counters, Prometheus + Grafana compose
@@ -84,7 +86,8 @@ Job Service read/sync + Auth Service register/login/refresh/admin/projection out
 Microservices, Monorepo. Auth Service owns users/sessions/contacts; Job Service owns jobs/catalog plus read-only `hr_profiles`/`hr_profile_contacts` projections. Services communicate via internal REST (projection sync) and JWT (JWKS).
 
 ## Next Step
-- Production go-live (domain, cert, deployment).
+- Staging local: migrate production DB dump into auth/job DBs and verify login.
+- VPS preparation and cutover (see docs/DEPLOYMENT.md section 12).
 - Optional: distributed rate limiting (Redis); OpenTelemetry tracing.
 - Frontend CSP with nonce/hash for inline scripts.
 - Add Admin HR listing in Job Service (needs projection data such as job_count).

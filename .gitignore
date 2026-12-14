@@ -28,3 +28,6 @@ Thumbs.db
 
 # Local backups
 infrastructure/backups/
+
+# Native release artifacts (build bằng scripts/package-native-release.sh)
+dist/

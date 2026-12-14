@@ -1,0 +1,27 @@
+# systemd unit — frontend Next.js standalone (node server.js).
+# Cài đặt: sudo install -m 644 deploy/native/services/remote-job-frontend.service /etc/systemd/system/
+[Unit]
+Description=Remote Job Platform frontend
+After=network.target remote-job-auth.service remote-job-job.service
+Wants=remote-job-auth.service remote-job-job.service
+
+[Service]
+Type=simple
+User=deploy
+Group=deploy
+WorkingDirectory=/home/deploy/remote-job-platform/current/frontend
+EnvironmentFile=/home/deploy/remote-job-platform/env/frontend.env
+Environment=NODE_ENV=production
+Environment=PORT=3100
+Environment=HOSTNAME=127.0.0.1
+Environment=NODE_OPTIONS=--max-old-space-size=128
+ExecStart=/usr/bin/node /home/deploy/remote-job-platform/current/frontend/server.js
+Restart=always
+RestartSec=5
+MemoryMax=320M
+NoNewPrivileges=true
+PrivateTmp=true
+SyslogIdentifier=remote-job-frontend
+
+[Install]
+WantedBy=multi-user.target

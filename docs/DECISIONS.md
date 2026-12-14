@@ -334,3 +334,12 @@
 - `/v3/api-docs` và `/swagger-ui.html` chỉ truy cập trực tiếp trong mạng nội bộ.
 - Gateway/Nginx trả 404 cho `/v3/api-docs`, `/swagger-ui/`, `/swagger-ui.html` ở dev và production.
 - Không thay thế tài liệu `API_CONTRACTS.md`; OpenAPI là nguồn kiểm tra schema thực tế.
+
+## D-043 — Native VPS 1 GB, giữ nhánh Docker riêng
+- VPS đích chỉ có 961 MiB RAM / 1 vCPU / swap 2 GB; Docker daemon + image quá nặng.
+- Toàn bộ bản Docker được đóng băng ở nhánh `deploy/docker` (commit 3fea92d) để lấy lại khi nâng cấp VPS.
+- `main` chuyển sang native: Postgres host dùng chung, 2 jar chạy systemd với heap giới hạn
+  (`-Xmx176m`, SerialGC, 1 CPU), frontend standalone chạy `node server.js` qua systemd.
+- Release đóng gói bằng `deploy/native/package-release.sh` (jar + standalone tarball), cài bằng
+  `install-release.sh` theo thư mục versioned + symlink `current` để rollback nhanh.
+- Hikari pool/Tomcat threads cấu hình qua env (VPS: pool 4, threads 10); Swagger/Prometheus tắt trên VPS.

@@ -84,13 +84,14 @@ services:
       API_INTERNAL_URL: http://job-service:8080
       AUTH_INTERNAL_URL: http://auth-service:8081
       NEXT_PUBLIC_SITE_NAME: ${SITE_NAME:-Remote Job Platform}
+      SITE_URL: ${SITE_URL:-https://${DOMAIN}}
     depends_on:
       job-service:
         condition: service_healthy
       auth-service:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/login >/dev/null || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/vi/login >/dev/null || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 10
