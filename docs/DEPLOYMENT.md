@@ -262,6 +262,14 @@ Nhánh `deploy/docker` giữ nguyên bản Docker để lấy lại nếu nâng 
 
 ### 12.1 Chuẩn bị máy
 
+Chạy script một lần bằng root (chỉ cài runtime + swap + thư mục, không đụng app cũ):
+
+```bash
+sudo ./deploy/native/vps-prepare.sh
+```
+
+Hoặc làm tay:
+
 ```bash
 # Thêm 1 GB swap (tổng 3 GB), giảm swappiness
 sudo fallocate -l 1G /swapfile2 && sudo chmod 600 /swapfile2
@@ -307,8 +315,15 @@ cp current/deploy/native/env/job.env.example      "$APP_HOME/env/job.env"
 cp current/deploy/native/env/frontend.env.example "$APP_HOME/env/frontend.env"
 # Điền secret vào 3 file trên rồi: chmod 600 "$APP_HOME"/env/*.env
 
-"current/deploy/native/install-release.sh" /tmp/remote-job-native-<sha>.tar.gz
+# Lần đầu (chưa có current):
+mkdir -p "$APP_HOME/releases"
+tar -xzf /tmp/remote-job-native-<sha>.tar.gz -C "$APP_HOME/releases"
+ln -sfn "releases/<sha>" "$APP_HOME/current"
+# Các lần sau:
+# "$APP_HOME/current/deploy/native/install-release.sh" /tmp/remote-job-native-<sha>.tar.gz
+
 sudo install -m 644 current/deploy/native/services/*.service /etc/systemd/system/
+
 sudo systemctl daemon-reload
 sudo systemctl enable remote-job-auth remote-job-job remote-job-frontend
 ```

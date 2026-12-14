@@ -13,7 +13,7 @@ WorkingDirectory=/home/deploy/remote-job-platform/current/auth
 EnvironmentFile=/home/deploy/remote-job-platform/env/auth.env
 # Giới hạn RAM cho VPS 1 GB: heap 176m + metaspace dự phòng, GC serial tốn ít RAM/CPU hơn G1.
 Environment="JAVA_TOOL_OPTIONS=-Xms64m -Xmx176m -XX:MaxMetaspaceSize=96m -XX:ReservedCodeCacheSize=48m -XX:+UseSerialGC -XX:ActiveProcessorCount=1 -Xss512k"
-ExecStart=/usr/lib/jvm/java-21-openjdk-amd64/bin/java -jar /home/deploy/remote-job-platform/current/auth/app.jar
+ExecStart=/usr/bin/java -jar /home/deploy/remote-job-platform/current/auth/app.jar
 Restart=always
 RestartSec=5
 MemoryMax=512M

@@ -12,7 +12,7 @@ Group=deploy
 WorkingDirectory=/home/deploy/remote-job-platform/current/job
 EnvironmentFile=/home/deploy/remote-job-platform/env/job.env
 Environment="JAVA_TOOL_OPTIONS=-Xms64m -Xmx176m -XX:MaxMetaspaceSize=96m -XX:ReservedCodeCacheSize=48m -XX:+UseSerialGC -XX:ActiveProcessorCount=1 -Xss512k"
-ExecStart=/usr/lib/jvm/java-21-openjdk-amd64/bin/java -jar /home/deploy/remote-job-platform/current/job/app.jar
+ExecStart=/usr/bin/java -jar /home/deploy/remote-job-platform/current/job/app.jar
 Restart=always
 RestartSec=5
 MemoryMax=512M
