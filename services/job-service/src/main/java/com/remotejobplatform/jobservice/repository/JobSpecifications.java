@@ -2,6 +2,7 @@ package com.remotejobplatform.jobservice.repository;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 
@@ -15,6 +16,7 @@ import com.remotejobplatform.jobservice.entity.JobType;
 import com.remotejobplatform.jobservice.entity.Tag;
 
 import jakarta.persistence.criteria.Join;
+import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Path;
 import jakarta.persistence.criteria.Root;
@@ -64,6 +66,25 @@ public final class JobSpecifications {
                     cb.like(cb.lower(title), like),
                     cb.like(cb.lower(description), like)
             );
+        };
+    }
+
+    public static Specification<Job> keywordAny(Collection<String> keywords) {
+        return (root, query, cb) -> {
+            Path<String> title = root.get("title");
+            Path<String> description = root.get("description");
+            Predicate[] predicates = keywords.stream()
+                    .filter(value -> value != null && !value.isBlank())
+                    .map(value -> "%" + value.toLowerCase(Locale.ROOT) + "%")
+                    .flatMap(like -> java.util.stream.Stream.of(
+                            cb.like(cb.lower(title), like),
+                            cb.like(cb.lower(description), like)
+                    ))
+                    .toArray(Predicate[]::new);
+            if (predicates.length == 0) {
+                return cb.disjunction();
+            }
+            return cb.or(predicates);
         };
     }
 

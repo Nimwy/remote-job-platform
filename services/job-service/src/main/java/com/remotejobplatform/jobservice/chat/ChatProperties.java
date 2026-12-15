@@ -14,6 +14,8 @@ public class ChatProperties {
     private int timeoutMs = 60000;
     private int maxHistory = 6;
     private int maxJobs = 5;
+    private int rateLimit = 20;
+    private int rateWindowSeconds = 300;
 
     public boolean isEnabled() {
         return enabled;
@@ -69,5 +71,21 @@ public class ChatProperties {
 
     public void setMaxJobs(int maxJobs) {
         this.maxJobs = maxJobs;
+    }
+
+    public int getRateLimit() {
+        return rateLimit;
+    }
+
+    public void setRateLimit(int rateLimit) {
+        this.rateLimit = rateLimit;
+    }
+
+    public int getRateWindowSeconds() {
+        return rateWindowSeconds;
+    }
+
+    public void setRateWindowSeconds(int rateWindowSeconds) {
+        this.rateWindowSeconds = rateWindowSeconds;
     }
 }
