@@ -67,7 +67,7 @@ public class User {
     @Column(name = "company_name", length = 150)
     private String companyName;
 
-    @Column(name = "avatar", length = 255)
+    @Column(name = "avatar", length = 500)
     private String avatar;
 
     @Enumerated(EnumType.STRING)

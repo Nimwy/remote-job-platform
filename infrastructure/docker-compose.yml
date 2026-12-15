@@ -62,6 +62,13 @@ services:
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:?missing}
       AUTH_SERVICE_JWKS_URL: http://auth-service:8081/api/auth/jwks
       VISITOR_COOKIE_SECURE: "false"
+      CHAT_ENABLED: ${CHAT_ENABLED:-true}
+      CHAT_BASE_URL: ${CHAT_BASE_URL:-http://host.docker.internal:11434/v1}
+      CHAT_API_KEY: ${CHAT_API_KEY:-ollama}
+      CHAT_MODEL: ${CHAT_MODEL:-qwen2.5:3b}
+      CHAT_TIMEOUT_MS: ${CHAT_TIMEOUT_MS:-60000}
+      CHAT_MAX_HISTORY: ${CHAT_MAX_HISTORY:-6}
+      CHAT_MAX_JOBS: ${CHAT_MAX_JOBS:-5}
     ports:
       - "${JOB_PORT:-8080}:8080"
     depends_on:
