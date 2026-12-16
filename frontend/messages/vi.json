@@ -328,6 +328,7 @@
   },
   "chat": {
     "open": "Mở trợ lý việc làm",
+    "close": "Đóng trợ lý việc làm",
     "title": "Trợ lý việc làm",
     "online": "Đang online",
     "placeholder": "Nhập câu hỏi...",
@@ -335,6 +336,7 @@
     "minimize": "Thu nhỏ",
     "youLabel": "Bạn",
     "assistantLabel": "Trợ lý AI",
+    "unread": "{count} tin chưa đọc",
     "welcome": "Xin chào! Tôi có thể giúp bạn tìm việc làm remote theo kỹ năng, danh mục hoặc mức lương. Bạn muốn hỏi gì?",
     "thinking": "Đang trả lời...",
     "sources": "Nguồn tham khảo",

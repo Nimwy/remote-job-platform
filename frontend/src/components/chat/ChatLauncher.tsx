@@ -12,12 +12,17 @@ export function ChatLauncher({
   onToggle: () => void;
 }) {
   const t = useTranslations("chat");
+  const label = open
+    ? t("close")
+    : unread > 0
+      ? `${t("open")} (${t("unread", { count: unread })})`
+      : t("open");
 
   return (
     <button
       type="button"
       onClick={onToggle}
-      aria-label={open ? t("minimize") : t("open")}
+      aria-label={label}
       aria-expanded={open}
       className="fixed bottom-5 right-5 z-50 flex h-14 w-14 items-center justify-center rounded-full bg-blue-600 text-white shadow-lg shadow-blue-600/30 transition hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-400 focus:ring-offset-2"
     >
@@ -38,7 +43,7 @@ export function ChatLauncher({
       ) : null}
       {unread > 0 && !open ? (
         <span
-          aria-label={`${unread} unread`}
+          aria-hidden="true"
           className="absolute -left-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-[11px] font-semibold text-white"
         >
           {unread > 9 ? "9+" : unread}

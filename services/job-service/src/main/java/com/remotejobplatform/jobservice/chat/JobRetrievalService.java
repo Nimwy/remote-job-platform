@@ -92,9 +92,13 @@ public class JobRetrievalService {
             });
         }
 
-        List<String> keywords = keywords(lower, matchedTerms);
-        if (!keywords.isEmpty()) {
-            specs.add(JobSpecifications.keywordAny(keywords));
+        // Khi đã khớp tag/category thì không lọc thêm bằng từ khoá tự do,
+        // tránh các từ đệm trong câu hỏi làm rỗng kết quả.
+        if (matchedTerms.isEmpty()) {
+            List<String> keywords = keywords(lower, matchedTerms);
+            if (!keywords.isEmpty()) {
+                specs.add(JobSpecifications.keywordAny(keywords));
+            }
         }
 
         String jobType = detectJobType(lower);

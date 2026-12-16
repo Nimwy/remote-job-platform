@@ -328,6 +328,7 @@
   },
   "chat": {
     "open": "Open job assistant",
+    "close": "Close job assistant",
     "title": "Job Assistant",
     "online": "Online",
     "placeholder": "Type a question...",
@@ -335,6 +336,7 @@
     "minimize": "Minimize",
     "youLabel": "You",
     "assistantLabel": "AI assistant",
+    "unread": "{count} unread",
     "welcome": "Hi! I can help you find remote jobs by skill, category or salary. What would you like to ask?",
     "thinking": "Thinking...",
     "sources": "Sources",

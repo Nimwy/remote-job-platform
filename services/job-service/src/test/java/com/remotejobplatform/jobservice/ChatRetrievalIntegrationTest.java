@@ -55,6 +55,20 @@ class ChatRetrievalIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void retrievesByTagWhenMessageHasExtraWords() {
+        List<JobContext> jobs = retrievalService.retrieve("Find remote React jobs and their salary", 5);
+
+        assertThat(jobs).extracting(JobContext::slug).containsExactly("react-developer");
+    }
+
+    @Test
+    void fallsBackToKeywordSearchWithoutTagOrCategory() {
+        List<JobContext> jobs = retrievalService.retrieve("APIs", 5);
+
+        assertThat(jobs).extracting(JobContext::slug).containsExactly("java-developer");
+    }
+
+    @Test
     void retrievingDoesNotIncrementViews() {
         Integer before = jdbcTemplate.queryForObject(
                 "SELECT views FROM jobs WHERE slug = 'java-developer'", Integer.class);
