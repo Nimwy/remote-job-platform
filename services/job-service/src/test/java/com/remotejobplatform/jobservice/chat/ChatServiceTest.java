@@ -1,0 +1,114 @@
+package com.remotejobplatform.jobservice.chat;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+
+import com.remotejobplatform.jobservice.chat.ChatProvider.ChatProviderException;
+import com.remotejobplatform.jobservice.chat.ChatProvider.Message;
+import com.remotejobplatform.jobservice.chat.JobRetrievalService.JobContext;
+import com.remotejobplatform.jobservice.chat.dto.ChatRequest;
+import com.remotejobplatform.jobservice.chat.dto.ChatResponse;
+
+class ChatServiceTest {
+
+    private ChatProvider provider;
+    private JobRetrievalService retrieval;
+    private KnowledgeService knowledge;
+    private ChatProperties properties;
+    private ChatService service;
+
+    @BeforeEach
+    void setUp() {
+        provider = mock(ChatProvider.class);
+        retrieval = mock(JobRetrievalService.class);
+        knowledge = mock(KnowledgeService.class);
+        properties = new ChatProperties();
+        properties.setMaxHistory(9);
+        properties.setMaxJobs(5);
+        service = new ChatService(provider, properties, retrieval, knowledge);
+        when(knowledge.knowledge()).thenReturn("FAQ knowledge");
+    }
+
+    @Test
+    void sendsAtMostNineHistoryMessagesPlusNewMessage() {
+        List<JobContext> jobs = List.of(job());
+        when(retrieval.retrieve(anyString(), anyInt())).thenReturn(jobs);
+        when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn("answer");
+
+        List<ChatRequest.HistoryMessage> history = new ArrayList<>();
+        for (int i = 0; i < 14; i++) {
+            history.add(new ChatRequest.HistoryMessage(i % 2 == 0 ? "user" : "assistant", "old " + i));
+        }
+        ChatResponse response = service.chat(new ChatRequest("new question", "vi", history));
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<Message>> historyCaptor = ArgumentCaptor.forClass(List.class);
+        ArgumentCaptor<String> promptCaptor = ArgumentCaptor.forClass(String.class);
+        org.mockito.Mockito.verify(provider).complete(promptCaptor.capture(), historyCaptor.capture());
+
+        List<Message> sent = historyCaptor.getValue();
+        assertThat(sent).hasSize(10); // 9 history + tin mới
+        assertThat(sent.getLast().content()).isEqualTo("new question");
+        assertThat(sent.getFirst().content()).isEqualTo("old 5"); // 14 cắt còn 9 gần nhất
+        assertThat(promptCaptor.getValue()).contains("FAQ knowledge").contains("Remote Job Platform");
+        assertThat(response.degraded()).isFalse();
+        assertThat(response.citations()).hasSize(1);
+        assertThat(response.citations().getFirst().url()).isEqualTo("/jobs/test-job-7");
+    }
+
+    @Test
+    void returnsDegradedFallbackWithCitationsWhenProviderFails() {
+        when(retrieval.retrieve(anyString(), anyInt())).thenReturn(List.of(job()));
+        when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList()))
+                .thenThrow(new ChatProviderException("timeout"));
+
+        ChatResponse response = service.chat(new ChatRequest("hello", "en", List.of()));
+
+        assertThat(response.degraded()).isTrue();
+        assertThat(response.answer()).contains("temporarily unavailable");
+        assertThat(response.citations()).hasSize(1);
+    }
+
+    @Test
+    void handlesRetrievalFailureWithoutCrashing() {
+        when(retrieval.retrieve(anyString(), anyInt())).thenThrow(new RuntimeException("db down"));
+        when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn("answer");
+
+        ChatResponse response = service.chat(new ChatRequest("hello", "en", List.of()));
+
+        assertThat(response.degraded()).isFalse();
+        assertThat(response.citations()).isEmpty();
+    }
+
+    private JobContext job() {
+        return new JobContext(
+                7L,
+                "Test Job",
+                "test-job",
+                "Test Corp",
+                "Backend",
+                "fulltime",
+                "Remote",
+                "UTC+7",
+                new BigDecimal("1000"),
+                new BigDecimal("2000"),
+                "USD",
+                List.of("Java"),
+                "Description",
+                "Requirements",
+                null,
+                "/jobs/test-job-7"
+        );
+    }
+}

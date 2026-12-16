@@ -68,25 +68,31 @@ public class JobRetrievalService {
         List<Specification<Job>> specs = new ArrayList<>();
         specs.add(JobSpecifications.publiclyVisible(Instant.now()));
 
+        List<String> matchedTerms = new ArrayList<>();
         List<Category> categories = categoryRepository.findAllByActiveTrueOrderBySortOrderAscIdAsc();
         for (Category category : categories) {
             if (containsTerm(lower, category.getName()) || containsTerm(lower, category.getSlug())) {
                 specs.add(JobSpecifications.categorySlug(category.getSlug()));
+                matchedTerms.add(category.getName().toLowerCase(Locale.ROOT));
+                matchedTerms.add(category.getSlug().toLowerCase(Locale.ROOT));
                 break;
             }
         }
 
         List<Tag> tags = tagRepository.findAllByActiveTrueOrderByNameAscIdAsc();
-        List<String> tagSlugs = tags.stream()
+        List<Tag> matchedTags = tags.stream()
                 .filter(tag -> containsTerm(lower, tag.getName()) || containsTerm(lower, tag.getSlug()))
-                .map(Tag::getSlug)
-                .distinct()
                 .toList();
+        List<String> tagSlugs = matchedTags.stream().map(Tag::getSlug).distinct().toList();
         if (!tagSlugs.isEmpty()) {
             specs.add(JobSpecifications.tagSlugs(tagSlugs));
+            matchedTags.forEach(tag -> {
+                matchedTerms.add(tag.getName().toLowerCase(Locale.ROOT));
+                matchedTerms.add(tag.getSlug().toLowerCase(Locale.ROOT));
+            });
         }
 
-        List<String> keywords = keywords(lower);
+        List<String> keywords = keywords(lower, matchedTerms);
         if (!keywords.isEmpty()) {
             specs.add(JobSpecifications.keywordAny(keywords));
         }
@@ -140,11 +146,12 @@ public class JobRetrievalService {
         );
     }
 
-    private List<String> keywords(String lower) {
+    private List<String> keywords(String lower, List<String> matchedTerms) {
         return Arrays.stream(lower.split("[^\\p{L}\\p{N}]+"))
                 .filter(token -> token.length() >= 2)
                 .filter(token -> token.chars().anyMatch(Character::isLetter))
                 .filter(token -> !STOPWORDS.contains(token))
+                .filter(token -> !matchedTerms.contains(token))
                 .distinct()
                 .limit(8)
                 .toList();

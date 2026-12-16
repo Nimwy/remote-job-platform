@@ -10,7 +10,7 @@ import jakarta.validation.constraints.Size;
 public record ChatRequest(
         @NotBlank @Size(max = 2000) String message,
         String locale,
-        @Size(max = 6) List<@Valid HistoryMessage> history
+        @Size(max = 9) List<@Valid HistoryMessage> history
 ) {
     public record HistoryMessage(
             @NotBlank @Pattern(regexp = "user|assistant", message = "role phải là user hoặc assistant") String role,

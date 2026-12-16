@@ -12,7 +12,7 @@ public class ChatProperties {
     private String apiKey = "";
     private String model = "qwen2.5:3b";
     private int timeoutMs = 60000;
-    private int maxHistory = 6;
+    private int maxHistory = 9;
     private int maxJobs = 5;
     private int rateLimit = 20;
     private int rateWindowSeconds = 300;
