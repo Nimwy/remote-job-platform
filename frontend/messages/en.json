@@ -230,7 +230,6 @@
     "loading": "Loading...",
     "name": "Name",
     "email": "Email",
-    "company": "Company",
     "jobCount": "Jobs",
     "approveHr": "Approve",
     "block": "Block",
@@ -310,5 +309,26 @@
     "http_404": "Not found",
     "http_409": "Resource already exists",
     "unknown_error": "Something went wrong"
+  },
+  "chat": {
+    "open": "Open job assistant",
+    "close": "Close job assistant",
+    "title": "Job Assistant",
+    "online": "Online",
+    "youLabel": "You",
+    "assistantLabel": "AI assistant",
+    "unread": "{count} unread",
+    "welcome": "Hi! I can help you find remote jobs by skill, category or salary. What would you like to ask?",
+    "placeholder": "Type a question...",
+    "send": "Send",
+    "minimize": "Minimize",
+    "thinking": "Thinking...",
+    "sources": "Sources",
+    "error": "Could not send the message. Please try again.",
+    "rateLimited": "You are sending messages too quickly. Please wait a few minutes and try again.",
+    "retry": "Retry",
+    "suggestion1": "Find remote Java jobs",
+    "suggestion2": "Which jobs pay over 2000 USD?",
+    "suggestion3": "How do I contact HR?"
   }
 }

@@ -107,3 +107,26 @@ export interface PaginatedResponse<T> {
   total: number;
   total_pages: number;
 }
+
+export interface ChatCitation {
+  id: number;
+  title: string;
+  url: string;
+}
+
+export interface ChatHistoryMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface ChatRequestPayload {
+  message: string;
+  locale?: string;
+  history?: ChatHistoryMessage[];
+}
+
+export interface ChatResponse {
+  answer: string;
+  citations: ChatCitation[];
+  degraded: boolean;
+}
