@@ -1,6 +1,7 @@
 import { getTranslations } from "next-intl/server";
 
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
+import { ChatWidget } from "@/components/chat/ChatWidget";
 import { LogoutButton } from "@/components/LogoutButton";
 import { SessionExpiredRedirect } from "@/components/SessionExpiredRedirect";
 import { WebsiteJsonLd } from "@/components/seo/WebsiteJsonLd";
@@ -71,6 +72,7 @@ export default async function MainLayout({ children }: { children: React.ReactNo
           {footer("tagline")}
         </div>
       </footer>
+      <ChatWidget />
     </div>
   );
 }

@@ -152,3 +152,26 @@ export type AdminJob = {
   created_at: string;
   updated_at: string;
 };
+
+export type ChatCitation = {
+  id: number;
+  title: string;
+  url: string;
+};
+
+export type ChatHistoryMessage = {
+  role: "user" | "assistant";
+  content: string;
+};
+
+export type ChatRequestPayload = {
+  message: string;
+  locale?: string;
+  history?: ChatHistoryMessage[];
+};
+
+export type ChatResponse = {
+  answer: string;
+  citations: ChatCitation[];
+  degraded: boolean;
+};

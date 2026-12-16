@@ -325,5 +325,24 @@
     },
     "back": "← Back to HR area",
     "loadError": "Could not load the profile"
+  },
+  "chat": {
+    "open": "Open job assistant",
+    "title": "Job Assistant",
+    "online": "Online",
+    "placeholder": "Type a question...",
+    "send": "Send",
+    "minimize": "Minimize",
+    "youLabel": "You",
+    "assistantLabel": "AI assistant",
+    "welcome": "Hi! I can help you find remote jobs by skill, category or salary. What would you like to ask?",
+    "thinking": "Thinking...",
+    "sources": "Sources",
+    "error": "Could not send the message. Please try again.",
+    "rateLimited": "You are sending messages too quickly. Please wait a few minutes and try again.",
+    "retry": "Retry",
+    "suggestion1": "Find remote Java jobs",
+    "suggestion2": "Which jobs pay over 2000 USD?",
+    "suggestion3": "How do I contact HR?"
   }
 }

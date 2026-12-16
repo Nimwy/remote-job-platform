@@ -3,6 +3,8 @@ import type {
   AdminUser,
   ApiErrorBody,
   CatalogCategory,
+  ChatRequestPayload,
+  ChatResponse,
   ContactInfo,
   CurrentUser,
   HrJob,
@@ -118,6 +120,10 @@ async function clientSend<T>(method: string, path: string, body?: unknown): Prom
 }
 
 // --- Public ---
+
+export function sendChat(input: ChatRequestPayload): Promise<ChatResponse> {
+  return clientSend<ChatResponse>("POST", "/api/chat", input);
+}
 
 export type JobSearchParams = {
   q?: string;

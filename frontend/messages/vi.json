@@ -325,5 +325,24 @@
     },
     "back": "← Về khu vực HR",
     "loadError": "Không tải được hồ sơ"
+  },
+  "chat": {
+    "open": "Mở trợ lý việc làm",
+    "title": "Trợ lý việc làm",
+    "online": "Đang online",
+    "placeholder": "Nhập câu hỏi...",
+    "send": "Gửi",
+    "minimize": "Thu nhỏ",
+    "youLabel": "Bạn",
+    "assistantLabel": "Trợ lý AI",
+    "welcome": "Xin chào! Tôi có thể giúp bạn tìm việc làm remote theo kỹ năng, danh mục hoặc mức lương. Bạn muốn hỏi gì?",
+    "thinking": "Đang trả lời...",
+    "sources": "Nguồn tham khảo",
+    "error": "Không gửi được tin nhắn. Vui lòng thử lại.",
+    "rateLimited": "Bạn gửi hơi nhanh. Vui lòng chờ vài phút rồi thử lại.",
+    "retry": "Thử lại",
+    "suggestion1": "Tìm việc Java remote",
+    "suggestion2": "Việc nào lương trên 2000 USD?",
+    "suggestion3": "Làm sao để liên hệ HR?"
   }
 }
