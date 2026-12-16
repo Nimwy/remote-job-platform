@@ -1,6 +1,6 @@
 # Frontend — Remote IT Job (dùng cho chatbot local)
 
-Frontend được lấy từ giao diện gốc của dự án `remote-it-job`:
+Frontend được lấy từ giao diện gốc của dự án `remote-it-job` (repo gốc giữ nguyên):
 Next.js 16 (App Router, SSR) + React 19 + TypeScript + Tailwind CSS 4 + next-intl (vi/en)
 + TanStack Query + React Hook Form + Zod.
 
@@ -81,12 +81,22 @@ src/
 ├── app/[locale]/...        # public, login/register, HR, Admin
 ├── components/             # NavBar, JobCard, JobForm, admin/*, hr/*, ui/*
 ├── hooks/                  # useAuth, useHr, useAdmin (TanStack Query)
-├── services/               # jobs, auth, hr, admin
+├── services/               # jobs, auth, hr, admin, chat
+├── hooks/                  # useAuth, useHr, useAdmin, useChat
+├── components/chat/        # ChatWidget, ChatLauncher, ChatPanel, ChatMessage
 ├── lib/                    # api client, server fetch, errors, SEO helpers
 ├── i18n/                   # next-intl routing/navigation
 └── types/                  # types khớp contract backend
-e2e/                        # Playwright specs cho frontend gốc + backend Java
+e2e/                        # Playwright specs (public/auth/hr/admin/chat) + helpers
 messages/                   # vi.json, en.json
 ```
+
+## Chat widget
+
+- Nút nổi kiểu Messenger, theme teal của `remote-it-job`; ẩn ở login/register/hr/admin.
+- `src/services/chat.ts` gọi `POST /api/chat` → `job-service`; lịch sử tối đa 9 tin lưu
+  `localStorage` (`rjp:chat:v1`) + session cookie `rjp_chat_session`.
+- Citations là chip link locale-aware; assistant render `**bold**`, bullet và link nội bộ an toàn.
+- E2E `e2e/chat.spec.ts` mock `/api/chat` (8 test); chạy trong full suite `npx playwright test`.
 
 Tài liệu chatbot local: [`../docs/CHATBOT.md`](../docs/CHATBOT.md).

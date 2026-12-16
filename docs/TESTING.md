@@ -216,28 +216,30 @@ E2E_ADMIN_EMAIL="$ADMIN_EMAIL" E2E_ADMIN_PASSWORD="$ADMIN_PASSWORD" npx playwrig
 ```
 
 `playwright.config.ts` tự start `npm run start` nếu cổng 3000 chưa có server
-(`reuseExistingServer: true`). Đặt `E2E_BASE_URL` để test một môi trường khác.
+(`reuseExistingServer: true`). Đặt `E2E_BASE_URL` để test một môi trường khác;
+`E2E_CHROMIUM_EXECUTABLE_PATH` dùng Chromium có sẵn thay vì tải browser mới.
 
 **Bộ test**
 
 | Spec | Nội dung |
 |---|---|
-| `auth.spec.ts` | guard `/hr`, `/admin`; đăng nhập sai hiện lỗi |
-| `public.spec.ts` | job xuất hiện ở trang chủ, link slug, canonical, JSON-LD; `/jobs/{id}` cũ; sitemap + robots |
-| `hr-flow.spec.ts` | HR đăng nhập UI → tạo tin qua form → gửi duyệt → Admin duyệt → trạng thái "Đang hiển thị" |
-| `admin.spec.ts` | Admin login, 4 màn admin, HR bị chặn khỏi `/admin` |
-| `chat.spec.ts` | ChatWidget ẩn/hiện theo route, gửi tin + citation, thu nhỏ/Esc, persistence + cookie, 9 history, retry/unread, mobile, English (mock `/api/chat`) |
+| `auth.spec.ts` | Admin/HR login UI, sai mật khẩu, route protected redirect |
+| `public.spec.ts` | trang chủ/search/chi tiết/category/tag, i18n, JSON-LD; tự seed job riêng qua API |
+| `hr.spec.ts` | HR dashboard, tạo job qua form → gửi duyệt → Admin duyệt |
+| `admin.spec.ts` | Admin login, 4 màn quản trị, duyệt pending job |
+| `chat.spec.ts` | ChatWidget ẩn/hiện theo route, gửi tin + citation, thu nhỏ/Esc, persistence + cookie, 9 history, retry/unread, mobile, English, render bold/link an toàn (mock `/api/chat`) |
 
 **Seed dữ liệu**
 
 Test tự tạo dữ liệu qua API bằng `request` context riêng cho từng vai trò
-(`e2e/helpers.ts`). Email có timestamp nên chạy lặp không xung đột.
-Không xoá dữ liệu sau test — dùng DB e2e/dev riêng.
+(`e2e/helpers.ts`). Email/title có timestamp nên chạy lặp không xung đột.
+Public spec seed job đã duyệt riêng để không phụ thuộc thứ tự job demo trên trang chủ.
+Không xoá dữ liệu sau test — dùng DB e2e/dev riêng (local có thể dọn job `e2e-%` sau khi test).
 
 **CI**
 
 `.github/workflows/e2e.yml` có 2 job: `e2e` (API smoke) và `frontend-ui` (Playwright).
-Job UI build stack + frontend, cài Chromium, chạy test, upload trace khi fail.
+Job UI build stack + frontend, seed 20 job demo (`scripts/seed-demo-jobs.sh`), cài Chromium, chạy test, upload trace khi fail.
 
 **Lưu ý rate limit**
 
@@ -252,7 +254,7 @@ npm test
 ```
 
 - Chạy `vitest run`, environment `node`, alias `@` → `src`.
-- Phạm vi: `src/lib/jobUrl.test.ts` (slug/id), `src/lib/site.test.ts` (canonical/hreflang),
-  `src/lib/format.test.ts` (salary/contact link), `src/lib/chat.test.ts` (trim/parse/history 9 tin, ẩn route).
+- Phạm vi: component (`CompanyLogo`, `JobForm.dirty`), hooks (`useAdmin`), services (`admin`, `auth`, `hr`, `jobs`),
+  lib (`api`, `date`, `structured-data`, `url`, `chat`: trim/parse/history 9 tin, ẩn route).
 - CI frontend chạy `npm test` trước `npm run build`.
-- Component/UI dùng Playwright ở mục 12; chưa thêm Testing Library/jsdom.
+- Dùng Testing Library/jsdom cho component test; UI luồng đầy đủ dùng Playwright ở mục 12.

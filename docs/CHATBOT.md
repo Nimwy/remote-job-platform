@@ -3,7 +3,9 @@
 Chatbot tư vấn việc làm remote cho Remote Job Platform, chạy **local bằng Docker**:
 
 - Backend chat nằm trong `job-service` (không thêm service/container JVM mới).
-- Frontend là widget nổi kiểu Messenger trong `frontend/`.
+- Frontend là bản giao diện gốc của dự án `remote-it-job` (Next.js 16 + React 19 + Tailwind 4
+  + TanStack Query + next-intl), bao gồm ChatWidget nổi kiểu Messenger.
+- Backend gồm `auth-service :8081` + `job-service :8080`; Next rewrite `/api/**` tới đúng service.
 - LLM chạy trên **Ollama Windows** qua API OpenAI-compatible.
 - Lịch sử chat lưu **phía trình duyệt người dùng**, không lưu DB server.
 
@@ -13,16 +15,18 @@ Chatbot tư vấn việc làm remote cho Remote Job Platform, chạy **local b�
 ## 1. Kiến trúc
 
 ```text
-Browser (ChatWidget)
-   │  POST /api/chat (same-origin, Next rewrite)
+Browser (ChatWidget trong frontend gốc remote-it-job)
+   │  POST /api/chat (same-origin)
    ▼
-Next.js :3000  ──rewrite /api/**──►  job-service :8080
+Next.js :3000
+   ├─ /api/auth/**, /api/admin/users/**, /api/hr/profile → auth-service :8081
+   └─ /api/** còn lại (gồm /api/chat)                   → job-service :8080
                                           │
                                           ├─ ChatRateLimiter (in-memory, 20 req / 5 phút / IP)
                                           ├─ ChatLanguageDetector (vi/en theo tin nhắn user)
-                                          ├─ JobRetrievalService (DB public jobs)
+                                          ├─ JobRetrievalService (DB public jobs, sort theo intent)
                                           ├─ KnowledgeService (chat/knowledge.md)
-                                          └─ ChatProvider
+                                          └─ ChatService → ChatProvider
                                                ├─ CHAT_ENABLED=true  → OpenAiCompatibleChatProvider
                                                │                         → Ollama Windows :11434/v1
                                                └─ CHAT_ENABLED=false → StubChatProvider
@@ -34,7 +38,7 @@ Thành phần backend trong
 | Thành phần | Vai trò |
 |---|---|
 | `ChatController` | `POST /api/chat`, lấy client IP cho rate limiter |
-| `ChatService` | Dựng system prompt + history, gọi provider, trả citations/fallback |
+| `ChatService` | Dựng system prompt + history, format job context tự nhiên, guard output thô, trả citations/fallback |
 | `ChatLanguageDetector` | Nhận diện tiếng Việt/Anh theo nội dung tin nhắn; câu mơ hồ fallback `locale` |
 | `JobRetrievalService` | Truy vấn job công khai theo category/tag/loại hình/lương/keyword |
 | `KnowledgeService` | Nạp `src/main/resources/chat/knowledge.md` |
@@ -88,8 +92,13 @@ Response:
 - System prompt luôn được dựng ở backend, gồm:
   - quy tắc trả lời đúng ngôn ngữ của tin nhắn user (không chỉ theo locale UI), cấm trả lời tiếng Trung;
   - nội dung `knowledge.md`;
-  - tối đa `CHAT_MAX_JOBS` (mặc định 5) job public liên quan, kèm mô tả/yêu cầu rút gọn và URL.
+  - tối đa `CHAT_MAX_JOBS` (mặc định 5) job public liên quan, trình bày dạng block dễ đọc
+    (tên job, công ty, lương, địa điểm, hình thức, kỹ năng, mô tả/yêu cầu rút gọn);
+    **không** đưa internal id hay URL thô vào context;
+  - ví dụ few-shot (vi/en) về câu trả lời tự nhiên, ngắn gọn.
 - Nếu không đủ dữ liệu, bot phải nói không đủ thông tin và không bịa.
+- Nếu model vẫn trả dạng field thô (`id=`, `company=`, ` | `...), backend thay bằng câu tóm tắt
+  gọn từ top job (không gọi lại LLM); `degraded` vẫn `false` vì provider đã trả lời.
 - Bot không nhận câu hỏi riêng tư của Admin/HR; widget cũng bị ẩn ở các khu vực đó.
 - `history` từ browser là dữ liệu không tin cậy: backend validate role/nội dung/độ dài và luôn tự thêm system prompt, không nhận system prompt từ client.
 
@@ -100,7 +109,13 @@ Response:
 3. Nếu **không** khớp category/tag: tìm thêm bằng keyword tự do trong title/description (bỏ stopword).
    Nếu đã khớp tag/category thì không lọc thêm keyword tự do để tránh từ đệm trong câu hỏi làm rỗng kết quả.
 4. Áp filter loại hình (`fulltime`/`parttime`/`freelance`/`contract`) và lương tối thiểu nếu câu hỏi có số tiền.
-5. Sắp xếp job mới nhất trước, giới hạn `CHAT_MAX_JOBS`.
+5. Nhận diện ý định xếp hạng lương:
+   - “lương cao nhất / highest / top paying” → chỉ lấy job có lương, sort `salary_max` giảm dần (null cuối);
+   - “lương thấp nhất / lowest / minimum” → sort lương tăng dần (null cuối).
+   Job phù hợp nhất vì thế luôn đứng đầu context.
+6. Các câu hỏi khác sắp theo `created_at` giảm dần; giới hạn `CHAT_MAX_JOBS`.
+7. Bỏ stopword cho cả từ xếp hạng (`cao`, `nhất`, `nào`, `vậy`, `highest`, `top`, ...) để câu hỏi
+   không bị lọc sai bởi keyword tự do.
 
 Knowledge bổ sung: `services/job-service/src/main/resources/chat/knowledge.md`
 (quy trình đăng tin, trạng thái HR, tìm kiếm, liên hệ HR, giới hạn trả lời). Sửa file này rồi rebuild `job-service`.
@@ -193,17 +208,21 @@ Set-NetFirewallProfile -Profile Domain,Private,Public -DisabledInterfaceAliases 
 
 ## 7. Frontend ChatWidget
 
+Frontend được copy từ giao diện gốc `remote-it-job` vào `frontend/` của dự án chatbot.
+Repo `remote-it-job` giữ nguyên; không đụng code/deploy VPS.
+
 Files chính:
 
 ```text
-frontend/src/components/chat/ChatWidget.tsx
-frontend/src/components/chat/ChatLauncher.tsx
-frontend/src/components/chat/ChatPanel.tsx
-frontend/src/components/chat/ChatMessage.tsx
-frontend/src/components/chat/useChat.ts
-frontend/src/lib/chat.ts               # persistence helpers
-frontend/src/app/[locale]/(main)/layout.tsx   # gắn ChatWidget
-frontend/messages/vi.json, en.json     # key "chat"
+frontend/src/components/chat/ChatWidget.tsx        # mount trong layout, ẩn route, Esc, unread
+frontend/src/components/chat/ChatLauncher.tsx      # nút nổi
+frontend/src/components/chat/ChatPanel.tsx         # khung chat, input, typing, error/retry
+frontend/src/components/chat/ChatMessage.tsx       # bubble + render markdown an toàn + citations
+frontend/src/hooks/useChat.ts                      # gửi/retry/persistence state
+frontend/src/services/chat.ts                      # apiFetch("/chat", ...)
+frontend/src/lib/chat.ts                           # helpers localStorage/session cookie
+frontend/src/app/[locale]/(main)/layout.tsx        # gắn ChatWidget
+frontend/messages/vi.json, en.json                 # key "chat"
 ```
 
 ### Hành vi UI
@@ -214,7 +233,9 @@ frontend/messages/vi.json, en.json     # key "chat"
 - Header: avatar AI, tiêu đề **Trợ lý việc làm / Job Assistant**, trạng thái online, nút thu nhỏ.
 - Thu nhỏ giữ hội thoại; mở lại còn tin nhắn; `Esc` thu nhỏ; focus input khi mở.
 - Không có nút “Cuộc trò chuyện mới”.
-- Tin user bên phải, assistant bên trái; assistant render bullet qua `RichText` (escape, không HTML thô).
+- Tin user bên phải, assistant bên trái; assistant render `**bold**`, bullet và link nội bộ
+  `/jobs/...` thành link locale-aware, không render HTML thô.
+- Dùng token theme gốc của `remote-it-job` (`primary`, `surface`, `outline-variant`, `text-body-sm`, ...).
 - Citations dạng chip link locale-aware (`/vi/jobs/...`, `/en/jobs/...`).
 - Typing indicator; lỗi có nút **Thử lại** (không nhân đôi tin user); xử lý riêng `429`.
 - Enter gửi, Shift+Enter xuống dòng (tôn trọng IME composition); tối đa 2.000 ký tự.
@@ -292,28 +313,38 @@ curl -s -X POST http://localhost:8080/api/chat \
 
 ```bash
 cd frontend
-npm install
+cp .env.example .env.local    # JOB_API_URL / AUTH_API_URL / SITE_URL
+npm ci
 npm run dev     # hoặc npm run start sau khi npm run build
 ```
+
+`next.config.ts` rewrite `/api/auth/**`, `/api/admin/users/**`, `/api/hr/profile` sang
+`AUTH_API_URL` (`:8081`); các `/api/**` khác (gồm `/api/chat`) sang `JOB_API_URL` (`:8080`).
+`src/lib/server.ts` dùng `JOB_API_URL` cho SSR.
 
 Mở `http://localhost:3000/vi`, nhấn nút chat ở góc phải dưới.
 
 ### Test
 
+Chạy từ thư mục gốc repo (dùng subshell để không đổi `cwd`):
+
 ```bash
-# Backend: validation, rate limit, fallback, retrieval, controller
-cd services/job-service && ./mvnw test
+# Backend: validation, rate limit, fallback, retrieval, salary ranking
+(cd services/job-service && ./mvnw test)
 
-# Frontend unit: persistence helpers
-cd frontend && npm test
+# Frontend unit + build
+(cd frontend && npm test)
+(cd frontend && npm run build)
 
-# Frontend build + type check
-cd frontend && npm run build
-
-# Playwright e2e cho ChatWidget (mock /api/chat)
-# Yêu cầu job-service + auth-service đang chạy và frontend đã build/start
-cd frontend && E2E_BASE_URL=http://localhost:3000 npx playwright test e2e/chat.spec.ts
+# Playwright e2e full suite: public/auth/hr/admin + chat mock /api/chat
+# Cần job-service + auth-service đang chạy, frontend đã build/start, Admin seed
+(cd frontend && set -a && . ../infrastructure/.env && set +a && \
+  E2E_ADMIN_EMAIL="$ADMIN_EMAIL" E2E_ADMIN_PASSWORD="$ADMIN_PASSWORD" \
+  E2E_BASE_URL=http://localhost:3000 npx playwright test)
 ```
+
+`E2E_CHROMIUM_EXECUTABLE_PATH` có thể trỏ tới Chromium có sẵn để khỏi tải browser mới.
+Public e2e tự tạo job riêng qua API nên không phụ thuộc job demo nằm trong top 9.
 
 E2E chat mock kiểm tra: hiện/ẩn theo route, mở/thu nhỏ/Esc, gửi tin + citation, typing/error/retry,
 unread badge, persistence qua refresh/tab mới, xoá cookie, giới hạn 9 history, mobile, tiếng Anh.
@@ -325,6 +356,8 @@ unread badge, persistence qua refresh/tab mới, xoá cookie, giới hạn 9 his
 - Hỏi thông tin ngoài phạm vi (ví dụ `What is the capital of Mars?`) → không bịa dữ liệu nền tảng.
 - Gửi nhiều hơn 2 lượt → kiểm tra request `/api/chat` chỉ gửi history ≤ 9.
 - Refresh, mở tab mới, đóng tab/mở lại khi browser còn mở → còn lịch sử; tắt hẳn browser → mất lịch sử.
+- Hỏi `vậy job java nào lương cao nhất` → câu trả lời tự nhiên, có tên job/công ty/lương;
+  không xuất hiện `id=`, `company=`, `category=`, `tags=`, `|` hay URL thô.
 
 ## 10. Giới hạn và xử lý sự cố
 
@@ -338,12 +371,15 @@ unread badge, persistence qua refresh/tab mới, xoá cookie, giới hạn 9 his
 | Trả lời thiếu thông tin HR | Bot chỉ trả lời từ job public + `knowledge.md`; không có dữ liệu private Admin/HR |
 | Lịch sử không mất sau khi tắt browser | Browser bật restore session; xoá cookie `rjp_chat_session` hoặc site data |
 | Mất lịch sử sau khi tắt browser | Hành vi đúng thiết kế (session cookie hết hạn khi tắt hẳn browser) |
-| Trả lời có `[text](/jobs/...)` dạng markdown | UI hiện render dạng text kèm chip citations; có thể cải thiện render link markdown sau |
+| Trả lời có `[text](/jobs/...)` dạng markdown | UI render thành link locale-aware; citations vẫn có chip riêng |
 
 ### Khác
 
 - Chưa có streaming response; request chờ đủ câu trả lời từ Ollama.
 - Retrieval dựa trên DB + keyword/tag/category/salary, chưa dùng embedding/vector search.
 - Rate limit/retrieval đủ cho 1 instance local; chưa tối ưu cho multi-instance.
+- Sắp hạng lương dùng `salary_max`/`salary_min` với `NULLS LAST`; job có lương "từ X" (max null)
+  có thể xếp sau job có max thấp hơn. Chưa dùng biểu thức `COALESCE` trong DB.
+- E2E tạo HR/job test trong DB local; dọn các job `e2e-%` nếu muốn giữ lại đúng 22 job demo.
 - Câu trả lời do LLM sinh có thể không ổn định giữa các lần; citations lấy trực tiếp từ DB nên vẫn đáng tin để mở job.
 - Chưa deploy VPS/native; chỉ chạy local bằng Docker theo phạm vi MVP.

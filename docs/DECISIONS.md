@@ -366,3 +366,31 @@
 - Widget ẩn ở `/login`, `/register`, `/hr/**`, `/admin/**`; không có nút “Cuộc trò chuyện mới”; thu nhỏ giữ hội thoại.
 - Trạng thái widget (đóng/mở) không lưu; lịch sử được chia sẻ giữa các tab đang mở qua sự kiện `storage`.
 - E2E Playwright mock `/api/chat` kiểm tra persistence, xoá cookie, giới hạn 9 tin, retry/unread, mobile, i18n.
+
+## D-045 — Dùng frontend gốc `remote-it-job` cho chatbot local
+- Giao diện chatbot là snapshot frontend của repo `remote-it-job` được copy vào `frontend/` của dự án này;
+  repo `remote-it-job` và pipeline VPS của dự án đó **không bị sửa**.
+- Lý do: tận dụng UI public/auth/HR/Admin có sẵn (Next.js 16, TanStack Query, RHF/Zod, next-intl,
+  theme token, Vitest/Playwright), không dựng lại giao diện đơn giản thứ hai.
+- Không deploy VPS/native; phạm vi vẫn là chạy local bằng Docker + Ollama Windows.
+- Next rewrite tách theo 2 service Java: `/api/auth/**`, `/api/admin/users/**`, `/api/hr/profile`
+  → `auth-service :8081`; `/api/**` còn lại (gồm `/api/chat`) → `job-service :8080`.
+  `src/lib/server.ts` dùng `JOB_API_URL` cho SSR public.
+- Widget chat được viết lại theo cấu trúc frontend gốc (`src/services/chat.ts`, `src/hooks/useChat.ts`,
+  `src/lib/chat.ts`, `src/components/chat/*`) và theme teal gốc; giữ hành vi Messenger/persistence 9 tin.
+- Playwright e2e gốc được chuyển sang backend Java: bỏ Python `backend-e2e`/`global-setup`,
+  CI seed 20 job demo trước khi chạy UI e2e, public spec tự tạo job riêng để không phụ thuộc thứ tự dữ liệu.
+- Giữ `Dockerfile` standalone để không làm hỏng build tooling hiện có, dù hiện không deploy frontend.
+
+## D-046 — Câu trả lời tự nhiên + retrieval theo ý định lương
+- Không đưa format DB thô `id=... | company=... | tags=... | url=...` vào LLM context; dùng block job
+  dễ đọc, localized theo ngôn ngữ user, không có internal id/URL.
+- System prompt có quy tắc trả lời trực tiếp, tự nhiên, ngắn gọn, không copy cấu trúc dữ liệu,
+  không chèn URL (UI có chip citations), có few-shot vi/en và bỏ qua format cũ trong lịch sử chat.
+- Guard sau provider: nếu answer chứa field thô (`id=`, `company=`, ` | `...) thì fallback sang câu tóm tắt
+  gọn từ top job (không gọi LLM lần 2).
+- Câu hỏi xếp hạng lương (vi/en) được nhận diện: lọc job có lương, sort theo lương giảm/tăng với `NULLS LAST`;
+  thêm stopword cho từ xếp hạng để không lọc sai theo keyword tự do.
+- Frontend render markdown cơ bản an toàn (`**bold**`, bullet, link nội bộ) thay vì để lộ cú pháp thô;
+  không render HTML người dùng.
+- Chưa làm streaming, vector search hay template câu trả lời cho mọi intent; thêm khi có nhu cầu thực tế.

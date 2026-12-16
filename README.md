@@ -9,7 +9,8 @@ A Microservices-based job recruitment platform built with Java and Spring Boot.
 
 - **Auth Service** (`:8081`) — đăng ký/đăng nhập, JWT RS256 + JWKS, refresh session, hồ sơ HR, Admin quản lý HR
 - **Job Service** (`:8080`) — job public (list/detail), catalog, HR quản lý job, Admin moderation, projection HR, chatbot `/api/chat`
-- **Chatbot** (local) — ChatWidget kiểu Messenger + backend trong `job-service`, LLM qua Ollama Windows
+- **Chatbot** (local) — frontend gốc `remote-it-job` với ChatWidget kiểu Messenger + backend trong
+  `job-service`, LLM qua Ollama Windows; không deploy VPS
 
 Định hướng thêm (chưa làm): Company, Application, Notification, Search.
 
@@ -21,7 +22,8 @@ A Microservices-based job recruitment platform built with Java and Spring Boot.
 - Google OAuth (authorization code flow)
 - Docker Compose (local), Testcontainers (test), GitHub Actions (CI)
 - Maven Wrapper
-- Frontend: Next.js 16 + React 19 + TypeScript + Tailwind CSS 4 (public slice)
+- Frontend: Next.js 16 + React 19 + TypeScript + Tailwind CSS 4 + TanStack Query + next-intl
+  (public/auth/HR/Admin + ChatWidget)
 
 ## Chạy nhanh bằng Docker Compose
 
@@ -49,8 +51,9 @@ npm install
 npm run dev        # http://localhost:3000
 ```
 
-Slice hiện tại: danh sách/chi tiết việc làm, đăng nhập/đăng ký HR, khu vực HR và khu vực Admin
-(duyệt HR, kiểm duyệt tin, quản lý catalog).
+Giao diện gốc của `remote-it-job`: danh sách/chi tiết việc làm, đăng nhập/đăng ký HR,
+khu vực HR/Admin và ChatWidget trợ lý việc làm. Cấu hình `JOB_API_URL`/`AUTH_API_URL` trong
+`frontend/.env.local` (mặc định `:8080`/`:8081`). Xem chi tiết `docs/CHATBOT.md`.
 Chi tiết: [`frontend/README.md`](frontend/README.md).
 
 ## Chạy test
@@ -58,6 +61,7 @@ Chi tiết: [`frontend/README.md`](frontend/README.md).
 ```bash
 cd services/job-service && ./mvnw test
 cd services/auth-service && ./mvnw test
+cd frontend && npm test && npm run build
 ```
 
 Test tích hợp dùng Testcontainers nên cần Docker đang chạy.

@@ -1,7 +1,7 @@
 # Project State
 
 ## Current Phase
-Local Docker stack + Chatbot MVP (job-service chat + Next.js ChatWidget + Ollama Windows).
+Local Docker stack + Chatbot MVP (frontend gốc remote-it-job + job-service chat + Ollama Windows).
 Deploy VPS/native tạm dừng theo phạm vi hiện tại.
 
 ## Completed
@@ -85,18 +85,23 @@ Deploy VPS/native tạm dừng theo phạm vi hiện tại.
     (`qwen2.5:3b`), stub provider khi `CHAT_ENABLED=false`
   - Retrieval job public theo category/tag/loại hình/lương/keyword + `chat/knowledge.md`
   - Citations, rate limit in-memory 20 req/5 phút/IP, fallback `degraded=true` khi provider lỗi
-  - Trả lời theo ngôn ngữ tin nhắn user (vi/en), không lộ dữ liệu HR/Admin private
-  - Frontend ChatWidget kiểu Messenger: ẩn ở auth/HR/Admin, thu nhỏ giữ hội thoại, không nút new chat
+  - Trả lời theo ngôn ngữ tin nhắn user (vi/en), không lộ dữ liệu HR/Admin private; context job dạng block tự nhiên,
+    guard chặn output field thô, sắp xếp theo intent lương cao nhất/thấp nhất
+  - Frontend gốc `remote-it-job` dùng cho dự án local: ChatWidget kiểu Messenger theo theme teal,
+    ẩn ở auth/HR/Admin, thu nhỏ giữ hội thoại, không nút new chat
   - Lịch sử lưu browser (`localStorage` + session cookie), tối đa 9 tin; backend nhận tối đa 9 history
   - Seed 20 job demo idempotent (`scripts/seed-demo-jobs.sh`)
-  - Playwright e2e mock `/api/chat` (8 test), backend chat tests (validation, rate limit, retrieval, fallback)
+  - Playwright e2e (26 test, gồm 8 test chat mock `/api/chat` + render markdown an toàn),
+    backend chat tests (validation, rate limit, retrieval, salary ranking, fallback)
   - `docs/CHATBOT.md`
 
 ## Current Architecture
-Microservices, Monorepo. Auth Service owns users/sessions/contacts; Job Service owns jobs/catalog plus read-only `hr_profiles`/`hr_profile_contacts` projections. Services communicate via internal REST (projection sync) and JWT (JWKS). Frontend Next.js có ChatWidget gọi `/api/chat` của Job Service; LLM chạy local trên Ollama Windows.
+Microservices, Monorepo. Auth Service owns users/sessions/contacts; Job Service owns jobs/catalog plus read-only `hr_profiles`/`hr_profile_contacts` projections. Services communicate via internal REST (projection sync) and JWT (JWKS). Frontend Next.js gốc `remote-it-job` có ChatWidget gọi `/api/chat` của Job Service qua rewrite tách
+auth-service/job-service; LLM chạy local trên Ollama Windows.
 
 ## Next Step
-- Chatbot local MVP đã chốt; tùy chọn polish: render markdown link trong câu trả lời, streaming, vector retrieval.
+- Chatbot local MVP đã chốt (gồm render markdown link an toàn); tùy chọn polish: streaming, vector retrieval,
+  template deterministic cho thêm intent.
 - Tạm dừng deploy VPS/native; tiếp tục chạy local bằng Docker trong phạm vi hiện tại.
 - Optional: distributed rate limiting (Redis); OpenTelemetry tracing.
 - Frontend CSP with nonce/hash for inline scripts.
