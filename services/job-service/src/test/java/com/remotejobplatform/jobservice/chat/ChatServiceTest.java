@@ -61,7 +61,10 @@ class ChatServiceTest {
         assertThat(sent).hasSize(10); // 9 history + tin mới
         assertThat(sent.getLast().content()).isEqualTo("new question");
         assertThat(sent.getFirst().content()).isEqualTo("old 5"); // 14 cắt còn 9 gần nhất
-        assertThat(promptCaptor.getValue()).contains("FAQ knowledge").contains("Remote Job Platform");
+        String prompt = promptCaptor.getValue();
+        assertThat(prompt).contains("FAQ knowledge").contains("Remote Job Platform");
+        assertThat(prompt).contains("Test Job").contains("Test Corp").contains("1000 - 2000 USD");
+        assertThat(prompt).doesNotContain("id=7", "company=", "category=", "tags=", "/jobs/test-job-7");
         assertThat(response.degraded()).isFalse();
         assertThat(response.citations()).hasSize(1);
         assertThat(response.citations().getFirst().url()).isEqualTo("/jobs/test-job-7");
@@ -78,6 +81,48 @@ class ChatServiceTest {
         assertThat(response.degraded()).isTrue();
         assertThat(response.answer()).contains("temporarily unavailable");
         assertThat(response.citations()).hasSize(1);
+    }
+
+    @Test
+    void sanitizesRawJobContextDumpIntoNaturalSummary() {
+        when(retrieval.retrieve(anyString(), anyInt())).thenReturn(List.of(job()));
+        when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn(
+                "Tại Remote Job Platform, job phù hợp là:\n"
+                        + "1. id=7 | Test Job | company=Test Corp | category=Backend | type=fulltime "
+                        + "| location=Remote | timezone=UTC+7 | salary=1000.00-2000.00 USD "
+                        + "| tags=Java | url=/jobs/test-job-7");
+
+        ChatResponse response = service.chat(new ChatRequest("job nào phù hợp?", "vi", List.of()));
+
+        assertThat(response.answer())
+                .doesNotContain("id=", "company=", "category=", "tags=", "|", "/jobs/")
+                .contains("Test Job", "Test Corp", "1000 - 2000 USD");
+        assertThat(response.citations()).hasSize(1);
+        assertThat(response.degraded()).isFalse();
+    }
+
+    @Test
+    void sanitizesRawContextDumpInEnglish() {
+        when(retrieval.retrieve(anyString(), anyInt())).thenReturn(List.of(job()));
+        when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn(
+                "id=7 | Test Job | company=Test Corp | salary=1000.00-2000.00 USD");
+
+        ChatResponse response = service.chat(new ChatRequest("Find a job", "en", List.of()));
+
+        assertThat(response.answer())
+                .doesNotContain("id=", "company=", "|")
+                .contains("Test Job at Test Corp", "1000 - 2000 USD", "source links");
+    }
+
+    @Test
+    void keepsNaturalAnswerTrimmed() {
+        when(retrieval.retrieve(anyString(), anyInt())).thenReturn(List.of(job()));
+        when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList()))
+                .thenReturn("  Hiện có vị trí Test Job tại Test Corp, lương 1000 - 2000 USD.  ");
+
+        ChatResponse response = service.chat(new ChatRequest("Tìm việc", "vi", List.of()));
+
+        assertThat(response.answer()).isEqualTo("Hiện có vị trí Test Job tại Test Corp, lương 1000 - 2000 USD.");
     }
 
     @Test

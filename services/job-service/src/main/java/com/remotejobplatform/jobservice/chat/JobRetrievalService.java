@@ -33,19 +33,21 @@ public class JobRetrievalService {
             "the", "a", "an", "and", "or", "for", "to", "of", "in", "on", "at", "with",
             "is", "are", "am", "do", "does", "can", "could", "please", "me", "my", "i",
             "you", "we", "what", "how", "any", "there", "about", "find", "show", "list",
-            "remote", "job", "jobs", "salary", "above", "below", "over", "under",
+            "which", "remote", "job", "jobs", "salary", "above", "below", "over", "under",
             "usd", "vnd", "eur", "sgd", "jpy", "gbp", "position", "positions",
-            "available", "it",
-            "tìm", "kiếm", "việc", "làm", "remote", "lương", "trên", "dưới",
+            "available", "it", "pay", "paying", "paid", "highest", "lowest", "top", "best",
+            "most", "maximum", "max", "minimum", "min", "cao", "nhất", "nhat", "thấp", "thap",
+            "lớn", "lon", "nhỏ", "nho",
+            "tìm", "kiếm", "việc", "làm", "remote", "lương", "luong", "trên", "dưới",
             "của", "cho", "với", "một", "những", "này", "đó", "là", "gì",
-            "như", "thế", "nào", "ở", "tại", "và", "có", "không", "tôi",
+            "như", "thế", "nào", "nao", "vậy", "vay", "ở", "tại", "và", "có", "không", "tôi",
             "bạn", "giúp", "được", "bao", "nhiêu", "muốn", "cần", "hỏi",
             "tuyển", "dụng", "ứng", "viên", "địa", "điểm", "giờ", "ngày", "mới",
-            "tim", "kiem", "viec", "lam", "co", "khong", "muon", "can", "cho", "hoi",
-            "luong", "tren", "duoi", "cua", "voi", "mot", "nhung", "nay", "do", "la",
-            "gi", "nhu", "the", "nao", "o", "tai", "va", "toi", "ban", "giup", "duoc",
+            "tim", "kiem", "viec", "lam", "co", "khong", "muon", "can", "hoi",
+            "tren", "duoi", "cua", "voi", "mot", "nhung", "nay", "do", "la",
+            "gi", "nhu", "the", "o", "tai", "va", "toi", "ban", "giup", "duoc",
             "bao", "nhieu", "tuyen", "dung", "ung", "vien", "dia", "diem", "gio",
-            "ngay", "moi"));
+            "ngay", "moi", "thu", "nhập", "nhap", "trả", "tra"));
 
     private static final Pattern SALARY_PATTERN = Pattern.compile(
             "(?i)(?:salary|lương|luong|from|từ|tu|above|trên|tren|over|min(?:imum)?)\\D{0,12}(\\d{1,7})");
@@ -111,12 +113,31 @@ public class JobRetrievalService {
             specs.add(JobSpecifications.salaryMin(salaryMin));
         }
 
+        boolean highestSalary = asksHighestSalary(lower);
+        boolean lowestSalary = !highestSalary && asksLowestSalary(lower);
+        if (highestSalary || lowestSalary) {
+            specs.add(JobSpecifications.hasSalary());
+        }
+
+        Sort sort;
+        if (highestSalary) {
+            sort = Sort.by(
+                    Sort.Order.desc("salaryMax").nullsLast(),
+                    Sort.Order.desc("salaryMin").nullsLast(),
+                    Sort.Order.desc("id")
+            );
+        } else if (lowestSalary) {
+            sort = Sort.by(
+                    Sort.Order.asc("salaryMin").nullsLast(),
+                    Sort.Order.asc("salaryMax").nullsLast(),
+                    Sort.Order.desc("id")
+            );
+        } else {
+            sort = Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"));
+        }
+
         int size = Math.max(1, Math.min(maxJobs, 10));
-        Pageable pageable = PageRequest.of(
-                0,
-                size,
-                Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"))
-        );
+        Pageable pageable = PageRequest.of(0, size, sort);
 
         return jobRepository.findAll(Specification.allOf(specs), pageable)
                 .getContent()
@@ -182,6 +203,38 @@ public class JobRetrievalService {
             return "contract";
         }
         return null;
+    }
+
+    private boolean asksHighestSalary(String lower) {
+        if (!hasSalaryContext(lower)) {
+            return false;
+        }
+        return containsAny(lower,
+                "cao nhất", "cao nhat", "lớn nhất", "lon nhat",
+                "highest", "maximum", "max salary", "top salary", "top paying", "top-paying",
+                "best paying", "best-paid", "highest-paid", "highest pay");
+    }
+
+    private boolean asksLowestSalary(String lower) {
+        if (!hasSalaryContext(lower)) {
+            return false;
+        }
+        return containsAny(lower,
+                "thấp nhất", "thap nhat", "nhỏ nhất", "nho nhat",
+                "lowest", "minimum", "min salary");
+    }
+
+    private boolean hasSalaryContext(String lower) {
+        return containsAny(lower, "lương", "luong", "salary", "pay", "thu nhập", "thu nhap", "trả");
+    }
+
+    private boolean containsAny(String lower, String... phrases) {
+        for (String phrase : phrases) {
+            if (lower.contains(phrase)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private BigDecimal parseSalary(String lower) {

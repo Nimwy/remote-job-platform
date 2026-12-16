@@ -294,4 +294,27 @@ test.describe("Chat widget", () => {
     expect(calls[0].locale).toBe("en");
     await expect(dialog.getByRole("button", { name: "Minimize" })).toBeVisible();
   });
+
+  test("renders bold, bullets and internal links from assistant answers safely", async ({ page }) => {
+    await page.route("**/api/chat", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          answer: "**Ưu tiên**\n- [Java Developer](/jobs/java-developer-6)\n- <script>alert(1)</script>",
+          citations: [],
+          degraded: false,
+        }),
+      });
+    });
+
+    await page.goto("/vi");
+    const dialog = await openChat(page);
+    await sendMessage(dialog, "Tìm Java");
+    await expect(dialog.getByText("Ưu tiên", { exact: true })).toBeVisible();
+    const link = dialog.getByRole("link", { name: "Java Developer" });
+    await expect(link).toHaveAttribute("href", "/vi/jobs/java-developer-6");
+    await expect(dialog.getByText("<script>alert(1)</script>")).toBeVisible();
+    await expect(dialog.locator("script")).toHaveCount(0);
+  });
 });

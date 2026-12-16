@@ -118,6 +118,13 @@ public final class JobSpecifications {
         };
     }
 
+    public static Specification<Job> hasSalary() {
+        return (root, query, cb) -> cb.or(
+                cb.isNotNull(root.get("salaryMax")),
+                cb.isNotNull(root.get("salaryMin"))
+        );
+    }
+
     public static Specification<Job> salaryMin(BigDecimal min) {
         return (root, query, cb) -> {
             Path<BigDecimal> salaryMax = root.get("salaryMax");

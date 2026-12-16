@@ -128,6 +128,36 @@ async function createJobForHr(
   return (await expectOk(response, "create job")) as CreatedJob;
 }
 
+export async function seedApprovedJob(
+  adminRequest: APIRequestContext,
+  title: string,
+): Promise<CreatedJob> {
+  const categoryId = await ensureCategory(adminRequest);
+  const seeded = await seedApprovedHr(adminRequest);
+  try {
+    const job = await createJobForHr(seeded.hr, categoryId, title);
+    await expectOk(await seeded.hr.post(`/api/hr/jobs/${job.id}/submit`), "submit job");
+
+    const search = await adminRequest.get(
+      `/api/admin/jobs?q=${encodeURIComponent(title)}&page_size=20`,
+    );
+    const body = (await expectOk(search, "search pending job")) as {
+      items: { id: number; title: string }[];
+    };
+    const pending = body.items.find((item) => item.title === title);
+    if (!pending) {
+      throw new Error(`Không tìm thấy job ${title} trong danh sách admin`);
+    }
+    const approve = await adminRequest.post(`/api/admin/jobs/${pending.id}/approve`);
+    if (!approve.ok() && approve.status() !== 202) {
+      throw new Error(`approve job failed: HTTP ${approve.status()}`);
+    }
+    return job;
+  } finally {
+    await seeded.hr.dispose();
+  }
+}
+
 export async function seedPendingJob(
   adminRequest: APIRequestContext,
   title: string,

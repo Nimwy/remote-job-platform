@@ -2,6 +2,9 @@ package com.remotejobplatform.jobservice;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -69,6 +72,27 @@ class ChatRetrievalIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void sortsByHighestAndLowestSalaryWhenAsked() {
+        Long categoryId = jdbcTemplate.queryForObject(
+                "SELECT id FROM categories WHERE slug = 'backend'", Long.class);
+        Long javaTagId = jdbcTemplate.queryForObject(
+                "SELECT id FROM tags WHERE slug = 'java'", Long.class);
+        insertJavaJob(categoryId, javaTagId, "java-low-salary", "Java Low Salary", "800", "1200");
+        insertJavaJob(categoryId, javaTagId, "java-high-salary", "Java High Salary", "5000", "7000");
+
+        List<JobContext> highest = retrievalService.retrieve("job java nào lương cao nhất", 5);
+        assertThat(highest).extracting(JobContext::slug)
+                .containsExactly("java-high-salary", "java-low-salary", "java-developer");
+
+        List<JobContext> lowest = retrievalService.retrieve("job java lương thấp nhất", 5);
+        assertThat(lowest).extracting(JobContext::slug)
+                .containsExactly("java-low-salary", "java-developer", "java-high-salary");
+
+        List<JobContext> highestWithoutTag = retrievalService.retrieve("job nào lương cao nhất", 1);
+        assertThat(highestWithoutTag).extracting(JobContext::slug).containsExactly("java-high-salary");
+    }
+
+    @Test
     void retrievingDoesNotIncrementViews() {
         Integer before = jdbcTemplate.queryForObject(
                 "SELECT views FROM jobs WHERE slug = 'java-developer'", Integer.class);
@@ -78,5 +102,21 @@ class ChatRetrievalIntegrationTest extends AbstractIntegrationTest {
         Integer after = jdbcTemplate.queryForObject(
                 "SELECT views FROM jobs WHERE slug = 'java-developer'", Integer.class);
         assertThat(after).isEqualTo(before);
+    }
+
+    private void insertJavaJob(Long categoryId, Long javaTagId, String slug, String title,
+                               String salaryMin, String salaryMax) {
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        Long jobId = jdbcTemplate.queryForObject("""
+                INSERT INTO jobs (hr_user_id, category_id, title, slug, job_type, location, timezone,
+                                  salary_min, salary_max, currency, description, requirements, status,
+                                  views, expires_at, created_at, updated_at)
+                VALUES (1001, ?, ?, ?, 'fulltime', 'Remote', 'UTC+7', ?, ?, 'USD',
+                        'Build Java services', 'Java experience', 'approved',
+                        0, NULL, ?, ?)
+                RETURNING id
+                """, Long.class, categoryId, title, slug,
+                new BigDecimal(salaryMin), new BigDecimal(salaryMax), now, now);
+        jdbcTemplate.update("INSERT INTO job_tags (job_id, tag_id) VALUES (?, ?)", jobId, javaTagId);
     }
 }
