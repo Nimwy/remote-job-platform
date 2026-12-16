@@ -1,67 +1,97 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
-import {
-  ADMIN_EMAIL,
-  ADMIN_PASSWORD,
-  E2E_LOCALE,
-  escapeRegExp,
-  jobPath,
-  lp,
-  loginApi,
-  seedApprovedJobOnly,
-  uniqueSuffix,
-} from "./helpers";
+async function readJsonLd(page: Page): Promise<Record<string, unknown>[]> {
+  const blocks = await page
+    .locator('script[type="application/ld+json"]')
+    .allTextContents();
+  return blocks.map((block) => JSON.parse(block) as Record<string, unknown>);
+}
 
-test.describe("Public pages", () => {
-  test.skip(!ADMIN_EMAIL || !ADMIN_PASSWORD, "Cần E2E_ADMIN_EMAIL/E2E_ADMIN_PASSWORD");
+test("home page shows featured jobs", async ({ page }) => {
+  await page.goto("/");
+  await expect(page).toHaveTitle(/Remote IT/);
+  await expect(page.getByRole("heading", { name: /Việc làm nổi bật/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /React Frontend Engineer/ }).first()).toBeVisible();
+});
 
-  test("home lists approved job and links to slug URL", async ({ page, request }) => {
-    await loginApi(request, ADMIN_EMAIL, ADMIN_PASSWORD);
-    const title = `E2E Public Job ${uniqueSuffix()}`;
-    const job = await seedApprovedJobOnly(request, title);
+test("job search works", async ({ page }) => {
+  await page.goto("/jobs");
+  await page.getByPlaceholder("Tìm kiếm công việc...").fill("React");
+  await page.getByRole("button", { name: "Tìm kiếm" }).click();
+  await expect(page.getByText("React Frontend Engineer").first()).toBeVisible();
+});
 
-    await page.goto(lp("/"));
-    const card = page.getByRole("link", { name: title });
-    await expect(card).toBeVisible();
-    await expect(card).toHaveAttribute("href", lp(jobPath(job)));
+test("job detail shows description and contacts", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: /React Frontend Engineer/ }).first().click();
+  await expect(page.getByRole("heading", { name: "React Frontend Engineer" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Mô tả công việc" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Liên hệ ứng tuyển" })).toBeVisible();
+});
 
-    await card.click();
-    await expect(page).toHaveURL(new RegExp(`${escapeRegExp(lp(jobPath(job)))}$`));
-    await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
-    await expect(page.getByText("Mô tả công việc", { exact: false }).first()).toBeVisible();
-    await expect(page.getByText("Liên hệ", { exact: true })).toBeVisible();
+test("category page lists jobs", async ({ page }) => {
+  await page.goto("/category/frontend");
+  await expect(page.getByRole("heading", { level: 1, name: /Frontend/ })).toBeVisible();
+});
 
-    const canonical = await page.locator('link[rel="canonical"]').getAttribute("href");
-    expect(canonical).toContain(jobPath(job));
+test("tag page lists jobs", async ({ page }) => {
+  await page.goto("/tag/react");
+  await expect(page.getByRole("heading", { level: 1, name: /React/ })).toBeVisible();
+});
 
-    const jsonLd = await page.locator('script[type="application/ld+json"]').allTextContents();
-    expect(jsonLd.join(" ")).toContain('"JobPosting"');
-    expect(jsonLd.join(" ")).toContain('"validThrough"');
-  });
+test("language switch to English", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: /Việc làm nổi bật/ })).toBeVisible();
 
-  test("dedicated /jobs route lists jobs and keeps pagination base path", async ({ page }) => {
-    await page.goto(lp("/jobs"));
-    await expect(page.getByRole("heading", { level: 1, name: "Việc làm IT remote" })).toBeVisible();
-    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", /\/vi\/jobs$/);
-  });
+  await page.getByRole("button", { name: "en", exact: true }).click();
+  await expect(page).toHaveURL(/\/en/);
+  await expect(page.getByRole("heading", { name: /Featured Jobs/ })).toBeVisible();
+});
 
-  test("legacy /jobs/{id} URL still resolves", async ({ page, request }) => {
-    await loginApi(request, ADMIN_EMAIL, ADMIN_PASSWORD);
-    const title = `E2E Legacy Job ${uniqueSuffix()}`;
-    const job = await seedApprovedJobOnly(request, title);
+test("home page exposes WebSite JSON-LD with canonical", async ({ page }) => {
+  await page.goto("/");
+  const blocks = await readJsonLd(page);
+  const website = blocks.find((block) => block["@type"] === "WebSite");
+  expect(website).toBeTruthy();
+  expect(website?.inLanguage).toBe("vi");
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+    "href",
+    /\/vi$/,
+  );
+});
 
-    await page.goto(lp(`/jobs/${job.id}`));
-    await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
-    await expect(page.getByText("URL cũ dạng", { exact: false })).toBeVisible();
-  });
+test("category page exposes CollectionPage JSON-LD", async ({ page }) => {
+  await page.goto("/category/frontend");
+  await expect(page.getByRole("heading", { level: 1, name: /Frontend/ })).toBeVisible();
+  const blocks = await readJsonLd(page);
+  expect(blocks.some((block) => block["@type"] === "CollectionPage")).toBe(true);
+  expect(blocks.some((block) => block["@type"] === "BreadcrumbList")).toBe(true);
+});
 
-  test("sitemap and robots are served", async ({ request }) => {
-    const sitemap = await request.get("/sitemap.xml");
-    expect(sitemap.ok()).toBeTruthy();
-    expect(await sitemap.text()).toContain("<urlset");
+test("job detail exposes JobPosting and Breadcrumb JSON-LD", async ({ page }) => {
+  await page.goto("/");
+  const href = await page
+    .getByRole("link", { name: /React Frontend Engineer/ })
+    .first()
+    .getAttribute("href");
+  expect(href).toBeTruthy();
+  // Full page load: JSON-LD is emitted in the server-rendered HTML (client-side
+  // navigation does not re-inject inline <script> tags).
+  await page.goto(href as string);
+  await expect(page.getByRole("heading", { name: "React Frontend Engineer" })).toBeVisible();
 
-    const robots = await request.get("/robots.txt");
-    expect(robots.ok()).toBeTruthy();
-    expect(await robots.text()).toContain(`Disallow: /${E2E_LOCALE}/admin`);
-  });
+  const blocks = await readJsonLd(page);
+  const posting = blocks.find((block) => block["@type"] === "JobPosting");
+  expect(posting).toBeTruthy();
+  expect(posting?.title).toBe("React Frontend Engineer");
+  expect(posting?.jobLocationType).toBe("TELECOMMUTE");
+  expect(posting?.datePosted).toBeTruthy();
+  expect(posting?.validThrough).toBeTruthy();
+  expect(posting?.applicantLocationRequirements).toBeTruthy();
+  expect(String(posting?.description)).toBeTruthy();
+  expect(blocks.some((block) => block["@type"] === "BreadcrumbList")).toBe(true);
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+    "href",
+    /\/vi\/jobs\/.+/,
+  );
 });

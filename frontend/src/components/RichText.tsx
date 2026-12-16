@@ -1,6 +1,6 @@
 /**
- * Render văn bản nhiều dòng: các dòng bắt đầu bằng "-", "•", "*" gộp thành <ul>,
- * các dòng còn lại thành <p>. Không render HTML thô để tránh XSS.
+ * Render văn bản nhiều dòng: các dòng liên tiếp bắt đầu bằng "-", "•", "*"
+ * gộp thành một <ul>, các dòng còn lại thành <p>.
  */
 export function RichText({ text }: { text: string }) {
   const lines = text.split("\n");
@@ -30,16 +30,16 @@ export function RichText({ text }: { text: string }) {
   flushList();
 
   return (
-    <div className="text-slate-700">
-      {blocks.map((block, index) =>
+    <div className="text-body-md text-on-surface-variant">
+      {blocks.map((block, bi) =>
         block.type === "ul" ? (
-          <ul key={index} className="mt-2 list-disc space-y-1 pl-5">
-            {block.items.map((item, itemIndex) => (
-              <li key={itemIndex}>{item}</li>
+          <ul key={bi} className="mt-2 list-disc space-y-1.5 pl-5">
+            {block.items.map((item, i) => (
+              <li key={i}>{item}</li>
             ))}
           </ul>
         ) : (
-          <p key={index} className={index > 0 ? "mt-2" : ""}>
+          <p key={bi} className={bi > 0 ? "mt-2" : ""}>
             {block.items[0]}
           </p>
         ),

@@ -96,6 +96,9 @@ jobs:
         working-directory: infrastructure
         run: docker compose up -d --build
 
+      - name: Seed demo jobs
+        run: ./scripts/seed-demo-jobs.sh
+
       - name: Setup Node 22
         uses: actions/setup-node@v4
         with:

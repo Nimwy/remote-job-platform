@@ -1,116 +1,85 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
-import { getLocale, getTranslations } from "next-intl/server";
-
-import { JobCard } from "@/components/JobCard";
-import { Pagination } from "@/components/Pagination";
-import { CollectionPageJsonLd } from "@/components/seo/CollectionPageJsonLd";
+import { getTranslations, getLocale } from "next-intl/server";
 import { Link } from "@/i18n/navigation";
-import { ApiError, getTags, searchJobs } from "@/lib/api";
-import { localeAlternates } from "@/lib/site";
-import type { JobListItem, PageResponse } from "@/types/api";
+import { JobCard } from "@/components/JobCard";
+import { JsonLd } from "@/components/JsonLd";
+import { serverListJobs, serverListTags } from "@/services/jobs";
+import { breadcrumbJsonLd, collectionJsonLd } from "@/lib/structured-data";
+import { alternates } from "@/lib/site";
+import type { Locale } from "@/i18n/routing";
 
-type Params = Promise<{ slug: string }>;
-
-const PAGE_SIZE = 20;
-
-export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}): Promise<Metadata> {
   const { slug } = await params;
-  const [locale, t, tags] = await Promise.all([
-    getLocale(),
-    getTranslations("collection"),
-    getTags(),
-  ]);
-  const tag = tags.find((item) => item.slug === slug);
-  if (!tag) {
-    return { title: t("notFound") };
-  }
+  const locale = (await getLocale()) as Locale;
+  const tags = await serverListTags();
+  const tag = tags?.find((t) => t.slug === slug);
   return {
-    title: t("tagTitle", { name: tag.name }),
-    description: t("tagDescription", { name: tag.name }),
-    alternates: localeAlternates(locale, `/tag/${slug}`),
+    title: `${tag?.name ?? slug} Remote | Remote IT`,
+    alternates: alternates(locale, `/tag/${slug}`),
   };
 }
 
 export default async function TagPage({
   params,
-  searchParams,
 }: {
-  params: Params;
-  searchParams: Promise<{ page?: string }>;
+  params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const page = Math.max(1, Number((await searchParams).page ?? "1") || 1);
-  const [locale, t, tags] = await Promise.all([
-    getLocale(),
-    getTranslations("collection"),
-    getTags(),
+  const t = await getTranslations("nav");
+  const locale = (await getLocale()) as Locale;
+  const [jobsData, tags] = await Promise.all([
+    serverListJobs({ tags: slug, page_size: 50 }),
+    serverListTags(),
   ]);
-  const tag = tags.find((item) => item.slug === slug);
-  if (!tag) {
-    notFound();
-  }
 
-  let jobs: PageResponse<JobListItem> | null = null;
-  let error: string | null = null;
-  try {
-    jobs = await searchJobs({ tags: slug, page, page_size: PAGE_SIZE });
-  } catch (caught) {
-    error = caught instanceof ApiError ? caught.message : t("loadError");
-  }
+  const tag = tags?.find((t) => t.slug === slug);
+  const tagName = `#${tag?.name ?? slug}`;
 
   return (
-    <div className="space-y-6">
-      <div>
-        <Link href="/" className="text-sm text-blue-700 hover:underline">
-          {t("back")}
-        </Link>
-        <h1 className="mt-2 text-2xl font-semibold text-slate-900">
-          {t("tagTitle", { name: tag.name })}
-        </h1>
-        <p className="mt-1 text-sm text-slate-600">
-          {t("tagDescription", { name: tag.name })}
-        </p>
-      </div>
-
-      {error ? (
-        <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-          <p className="font-medium">{t("loadError")}</p>
-          <p className="mt-1">{error}</p>
-        </div>
-      ) : null}
-
-      {!error && jobs && jobs.items.length === 0 ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-8 text-center">
-          <p className="font-medium text-slate-800">{t("empty")}</p>
-          <p className="mt-1 text-sm text-slate-600">{t("emptyHint")}</p>
-        </div>
-      ) : null}
-
-      {!error && jobs && jobs.items.length > 0 ? (
-        <>
-          <p className="text-sm text-slate-600">{t("resultCount", { count: jobs.total })}</p>
-          <div className="space-y-4">
-            {jobs.items.map((job) => (
-              <JobCard key={job.id} job={job} />
-            ))}
-          </div>
-          <Pagination
-            page={jobs.page}
-            totalPages={jobs.total_pages}
-            searchParams={{}}
-            basePath={`/tag/${slug}`}
-          />
-        </>
-      ) : null}
-
-      <CollectionPageJsonLd
-        title={t("tagTitle", { name: tag.name })}
-        description={t("tagDescription", { name: tag.name })}
-        path={`/tag/${slug}`}
-        locale={locale}
-        jobs={jobs?.items ?? []}
+    <div className="mx-auto max-w-[1280px] px-6 py-8">
+      <JsonLd
+        data={collectionJsonLd({
+          name: tagName,
+          path: `/tag/${slug}`,
+          locale,
+          jobs: jobsData?.items ?? [],
+        })}
       />
+      <JsonLd
+        data={breadcrumbJsonLd(
+          [
+            { name: t("home"), path: "/" },
+            { name: tagName, path: `/tag/${slug}` },
+          ],
+          locale,
+        )}
+      />
+      <nav className="mb-4 text-body-sm text-secondary">
+        <Link href="/" className="hover:text-primary">
+          {t("home")}
+        </Link>
+        <span className="mx-2">/</span>
+        <span className="text-on-surface">{tagName}</span>
+      </nav>
+
+      <h1 className="mb-2 font-display text-headline-lg">{tagName}</h1>
+      <p className="mb-6 text-body-md text-secondary">
+        {t("jobsCount", { count: jobsData?.total ?? 0 })}
+      </p>
+
+      {jobsData && jobsData.items.length > 0 ? (
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+          {jobsData.items.map((job) => (
+            <JobCard key={job.id} job={job} />
+          ))}
+        </div>
+      ) : (
+        <p className="text-body-md text-secondary">{t("noJobsForTag")}</p>
+      )}
     </div>
   );
 }

@@ -1,20 +1,9 @@
-import { request as playwrightRequest, type APIRequestContext, type APIResponse } from "@playwright/test";
+import { request as playwrightRequest, type APIRequestContext, type APIResponse, type Page } from "@playwright/test";
 
 export const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL ?? "";
 export const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? "";
 
-export const apiBase = process.env.E2E_BASE_URL ?? "http://localhost:3000";
-
-export const E2E_LOCALE = process.env.E2E_LOCALE ?? "vi";
-
-/** Thêm prefix locale vào path nội bộ (path "/" → "/vi"). */
-export function lp(path: string): string {
-  return `/${E2E_LOCALE}${path === "/" ? "" : path}`;
-}
-
-export function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
+export const apiBase = (process.env.E2E_BASE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
 
 export function uniqueSuffix(): string {
   return `${Date.now()}${Math.floor(Math.random() * 1000)}`;
@@ -25,6 +14,13 @@ async function expectOk(response: APIResponse, label: string): Promise<unknown> 
     throw new Error(`${label} failed: HTTP ${response.status()} ${await response.text()}`);
   }
   return response.json();
+}
+
+export async function loginUi(page: Page, email: string, password: string): Promise<void> {
+  await page.goto("/login");
+  await page.locator('input[type="email"]').fill(email);
+  await page.locator('input[type="password"]').fill(password);
+  await page.locator('button[type="submit"]').click();
 }
 
 export async function loginApi(
@@ -56,15 +52,6 @@ export async function approveHr(request: APIRequestContext, id: number): Promise
   }
 }
 
-export async function ensureTag(
-  request: APIRequestContext,
-  name = `E2E Tag ${uniqueSuffix()}`,
-): Promise<{ id: number; name: string; slug: string }> {
-  const slug = `e2e-tag-${uniqueSuffix()}`;
-  const response = await request.post("/api/admin/tags", { data: { name, slug } });
-  return (await expectOk(response, "create tag")) as { id: number; name: string; slug: string };
-}
-
 export async function ensureCategory(request: APIRequestContext): Promise<number> {
   const listResponse = await request.get("/api/categories");
   const categories = (await expectOk(listResponse, "list categories")) as { id: number }[];
@@ -78,72 +65,80 @@ export async function ensureCategory(request: APIRequestContext): Promise<number
   return created.id;
 }
 
-export type CreatedJob = { id: number; slug: string; title: string };
+export type SeededHr = {
+  hr: APIRequestContext;
+  id: number;
+  email: string;
+  password: string;
+  name: string;
+};
 
 /**
- * Tạo HR riêng (context cách ly) → duyệt bằng admin context → tạo job → submit → approve.
- * Trả về job và context HR để caller dùng tiếp (caller phải dispose).
+ * Tạo HR riêng, duyệt bằng admin context, đăng nhập bằng context HR và chờ projection
+ * sang job-service sẵn sàng (HR API trả 200).
  */
-export async function seedApprovedJob(
+export async function seedApprovedHr(
   adminRequest: APIRequestContext,
-  title: string,
-  options: { tagIds?: number[] } = {},
-): Promise<{ job: CreatedJob; hr: APIRequestContext; hrEmail: string; hrPassword: string }> {
-  const categoryId = await ensureCategory(adminRequest);
-
+  options: { name?: string; company?: string } = {},
+): Promise<SeededHr> {
+  const suffix = uniqueSuffix();
+  const email = `e2e.hr.${suffix}@example.com`;
+  const password = "e2eSecret123";
+  const name = options.name ?? `E2E HR ${suffix}`;
   const hr = await playwrightRequest.newContext({ baseURL: apiBase });
-  const hrEmail = `e2e.seed.${uniqueSuffix()}@example.com`;
-  const hrPassword = "e2eSecret123";
 
-  const created = await registerHr(hr, hrEmail, hrPassword);
+  const created = await registerHr(hr, email, password, name, options.company ?? "E2E Corp");
   await approveHr(adminRequest, created.id);
-  await loginApi(hr, hrEmail, hrPassword);
+  await loginApi(hr, email, password);
 
-  // Chờ projection đồng bộ (auth -> job) tối đa ~30s.
-  let job: CreatedJob | null = null;
   for (let attempt = 0; attempt < 30; attempt++) {
-    const response = await hr.post("/api/hr/jobs", {
-      data: {
-        title,
-        category_id: categoryId,
-        job_type: "fulltime",
-        description: "Mô tả công việc cho e2e UI.",
-        requirements: "Yêu cầu cho e2e UI.",
-        location: "Vietnam",
-        timezone: "UTC+7",
-        salary_min: 1000,
-        salary_max: 2000,
-        currency: "USD",
-        tag_ids: options.tagIds ?? [],
-      },
-    });
-    if (response.status() === 201) {
-      job = (await response.json()) as CreatedJob;
-      break;
+    const check = await hr.get("/api/hr/jobs?page=1&page_size=1");
+    if (check.ok()) {
+      return { hr, id: created.id, email, password, name };
     }
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
 
-  if (!job) {
-    throw new Error("Không tạo được job sau khi HR được duyệt");
-  }
-
-  await expectOk(await hr.post(`/api/hr/jobs/${job.id}/submit`), "submit job");
-  await expectOk(await adminRequest.post(`/api/admin/jobs/${job.id}/approve`), "approve job");
-
-  return { job, hr, hrEmail, hrPassword };
+  await hr.dispose();
+  throw new Error("HR projection chưa sẵn sàng sau khi duyệt");
 }
 
-export async function seedApprovedJobOnly(
+export type CreatedJob = { id: number; slug: string; title: string };
+
+async function createJobForHr(
+  hr: APIRequestContext,
+  categoryId: number,
+  title: string,
+): Promise<CreatedJob> {
+  const response = await hr.post("/api/hr/jobs", {
+    data: {
+      title,
+      category_id: categoryId,
+      job_type: "fulltime",
+      description: "Mô tả công việc cho e2e UI.",
+      requirements: "Yêu cầu cho e2e UI.",
+      location: "Vietnam",
+      timezone: "UTC+7",
+      salary_min: 1000,
+      salary_max: 2000,
+      currency: "USD",
+      tag_ids: [],
+    },
+  });
+  return (await expectOk(response, "create job")) as CreatedJob;
+}
+
+export async function seedPendingJob(
   adminRequest: APIRequestContext,
   title: string,
-  options: { tagIds?: number[] } = {},
 ): Promise<CreatedJob> {
-  const seeded = await seedApprovedJob(adminRequest, title, options);
-  await seeded.hr.dispose();
-  return seeded.job;
-}
-
-export function jobPath(job: { id: number; slug: string }): string {
-  return `/jobs/${job.slug}-${job.id}`;
+  const categoryId = await ensureCategory(adminRequest);
+  const seeded = await seedApprovedHr(adminRequest);
+  try {
+    const job = await createJobForHr(seeded.hr, categoryId, title);
+    await expectOk(await seeded.hr.post(`/api/hr/jobs/${job.id}/submit`), "submit job");
+    return job;
+  } finally {
+    await seeded.hr.dispose();
+  }
 }

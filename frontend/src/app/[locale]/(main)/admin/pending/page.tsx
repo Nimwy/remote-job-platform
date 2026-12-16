@@ -1,5 +1,5 @@
-import { localeRedirect } from "@/lib/auth";
+import { AdminPendingJobs } from "@/components/admin/AdminPendingJobs";
 
-export default async function AdminPendingPage() {
-  await localeRedirect("/admin/jobs?status=pending");
+export default function AdminPendingPage() {
+  return <AdminPendingJobs />;
 }

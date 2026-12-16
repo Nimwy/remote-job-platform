@@ -1,128 +1,92 @@
-# Frontend
+# Frontend — Remote IT Job (dùng cho chatbot local)
 
-Next.js 16 (App Router) + React 19 + TypeScript + Tailwind CSS 4.
+Frontend được lấy từ giao diện gốc của dự án `remote-it-job`:
+Next.js 16 (App Router, SSR) + React 19 + TypeScript + Tailwind CSS 4 + next-intl (vi/en)
++ TanStack Query + React Hook Form + Zod.
 
-Slice hiện tại:
-- **Public** — danh sách việc làm (bộ lọc, phân trang) + chi tiết.
-- **Auth** — đăng nhập, đăng ký HR, đăng xuất, Google entry.
-- **HR** — dashboard + thống kê, danh sách tin và thao tác, tạo/sửa tin.
-- **Admin** — duyệt/khoá HR, kiểm duyệt tin (duyệt/từ chối/ẩn/hiện/xoá), quản lý category/tag.
-- **Chatbot** — widget nổi kiểu Messenger (ẩn ở auth/HR/Admin), gọi `/api/chat`, lưu tối đa 9 tin phía browser.
+Trong dự án này frontend chạy **local** cùng backend Java (`auth-service` + `job-service`),
+không deploy VPS.
 
 ## Chạy local
 
+### 1. Backend Java + DB + Ollama
+
+```bash
+cd ../infrastructure
+docker compose up -d db auth-service job-service
+```
+
+Seed 20 job demo (idempotent):
+
+```bash
+cd ..
+./scripts/seed-demo-jobs.sh
+```
+
+Ollama chạy trên Windows theo cấu hình `CHAT_*` trong `infrastructure/.env`
+(xem `docs/CHATBOT.md`).
+
+### 2. Frontend
+
 ```bash
 cd frontend
-cp .env.example .env.local     # nếu cần đổi URL service
-npm install
-npm run dev                    # http://localhost:3000
+cp .env.example .env.local    # nếu cần đổi URL service
+npm ci
+npm run dev                   # http://localhost:3000/vi
 ```
 
-Cần `job-service` chạy ở `http://localhost:8080` (và `auth-service` ở `:8081` cho các slice sau).
+Build production local:
 
 ```bash
-cd ../infrastructure && docker compose up -d
+npm run build
+npm run start
 ```
 
-## Kiến trúc gọi API
+## Cấu hình API
+
+`next.config.ts` rewrite `/api/...` sang 2 service Java:
 
 ```text
-Browser ──► Next server (SSR fetch: API_INTERNAL_URL) ──► job-service
-Browser ──► /api/... (rewrite) ────────────────────────► job-service
-Browser ──► /api/auth/... (rewrite) ───────────────────► auth-service
+/api/auth/**          → AUTH_API_URL (mặc định http://localhost:8081)
+/api/admin/users/**   → AUTH_API_URL
+/api/hr/profile       → AUTH_API_URL
+/api/** còn lại       → JOB_API_URL  (mặc định http://localhost:8080, gồm /api/chat)
 ```
 
-- Server components fetch trực tiếp qua `API_INTERNAL_URL`.
-- Trình duyệt dùng đường dẫn tương đối `/api/...`; `next.config.ts` rewrite sang service.
-  Nhờ vậy cookie HttpOnly hoạt động same-origin, không cần CORS, và CSRF origin check của backend
-  thấy `http://localhost:3000` (nằm trong `ALLOWED_ORIGINS`).
-- Đổi backend URL: sửa `.env.local`.
+`src/lib/server.ts` dùng `JOB_API_URL` cho SSR các trang job public.
+Biến môi trường: `JOB_API_URL`, `AUTH_API_URL`, `SITE_URL` (xem `.env.example`).
+Giá trị rewrite bị cố định lúc `next build`; đổi URL thì build lại.
 
-## Cấu trúc
+## Test
+
+```bash
+npm test              # Vitest unit/component tests
+npm run build         # Next build + TypeScript
+
+# Playwright e2e (cần backend Java + frontend đã build/start, Admin seed trong .env)
+set -a && . ../infrastructure/.env && set +a
+E2E_ADMIN_EMAIL="$ADMIN_EMAIL" E2E_ADMIN_PASSWORD="$ADMIN_PASSWORD" \
+  npx playwright install chromium   # lần đầu
+E2E_ADMIN_EMAIL="$ADMIN_EMAIL" E2E_ADMIN_PASSWORD="$ADMIN_PASSWORD" \
+  npx playwright test
+```
+
+Local có thể trỏ tới Chromium có sẵn bằng `E2E_CHROMIUM_EXECUTABLE_PATH` để không tải thêm browser.
+Đặt `E2E_BASE_URL` nếu test môi trường khác (khi đó Playwright không tự start `npm run start`).
+
+## Cấu trúc chính
 
 ```text
 src/
-├── app/
-│   ├── layout.tsx           # shell + metadata
-│   ├── page.tsx             # danh sách + filter + phân trang
-│   ├── jobs/[id]/page.tsx   # chi tiết + metadata SEO
-│   └── globals.css
-├── components/              # JobCard, FilterBar, Pagination, chat/ChatWidget...
-├── lib/                     # api client, format, chat persistence
-└── types/                   # type khớp contract backend
+├── app/[locale]/...        # public, login/register, HR, Admin
+├── components/             # NavBar, JobCard, JobForm, admin/*, hr/*, ui/*
+├── hooks/                  # useAuth, useHr, useAdmin (TanStack Query)
+├── services/               # jobs, auth, hr, admin
+├── lib/                    # api client, server fetch, errors, SEO helpers
+├── i18n/                   # next-intl routing/navigation
+└── types/                  # types khớp contract backend
+e2e/                        # Playwright specs cho frontend gốc + backend Java
+messages/                   # vi.json, en.json
 ```
 
-## Scripts
-
-| Lệnh | Việc |
-|---|---|
-| `npm run dev` | dev server (Turbopack) |
-| `npm run build` | build production + type check |
-| `npm run start` | chạy bản build |
-| `npm run lint` | ESLint (chưa cấu hình — thêm khi port đủ screen) |
-| `npm test` | Vitest unit tests (logic thuần) |
-| `npm run test:e2e` | Playwright UI e2e (cần stack + `E2E_ADMIN_*`) |
-
-## Routes
-
-Tất cả route có prefix locale: `/vi/...` (mặc định) và `/en/...`; `/` redirect 307 → `/vi`.
-
-| Route | Mô tả |
-|---|---|
-| `/` | danh sách job public |
-| `/[locale]/jobs` | danh sách/tìm kiếm việc làm |
-| `/[locale]/jobs/[slug]-[id]` | chi tiết job (URL cũ `/jobs/[id]` vẫn chạy) |
-| `/[locale]/category/[slug]` | danh sách job theo category (CollectionPage JSON-LD) |
-| `/[locale]/tag/[slug]` | danh sách job theo tag (CollectionPage JSON-LD) |
-| `/[locale]/login`, `/[locale]/register` | đăng nhập / đăng ký HR |
-| `/[locale]/hr` | dashboard HR: thống kê + danh sách tin |
-| `/[locale]/hr/jobs/new` | tạo tin (nháp) |
-| `/[locale]/hr/jobs/[id]/edit` | sửa tin |
-| `/[locale]/hr/profile` | hồ sơ HR + kênh liên hệ |
-| `/[locale]/admin` | dashboard quản trị |
-| `/[locale]/admin/hr` | duyệt/khoá HR |
-| `/[locale]/admin/jobs` | kiểm duyệt tin |
-| `/[locale]/admin/pending` | redirect hàng đợi duyệt |
-| `/[locale]/admin/catalog` | quản lý category/tag |
-
-## Ghi chú SSR
-
-- Server component gọi trực tiếp service bằng `API_INTERNAL_URL` (job) và `AUTH_INTERNAL_URL` (auth),
-  chuyển tiếp cookie đọc từ `next/headers`.
-- Trình duyệt dùng `/api/...` qua rewrite; `next.config.ts` route `/api/auth/**` và
-  `/api/admin/users/**` và `/api/hr/profile` sang auth-service, còn lại sang job-service.
-
-## SEO
-
-- URL chuẩn `/jobs/{slug}-{id}`; `/jobs/{id}` vẫn resolve và hiện gợi ý URL chuẩn.
-- `metadataBase`, canonical, OpenGraph, Twitter lấy từ `SITE_URL`.
-- JSON-LD: `WebSite` (layout), `ItemList` (trang chủ), `JobPosting` + `BreadcrumbList` (chi tiết).
-- `/sitemap.xml` sinh từ API (revalidate 1h); `/robots.txt` chặn khu vực HR/Admin/API.
-
-## UI e2e
-
-```bash
-cd frontend
-set -a && . ../infrastructure/.env && set +a
-E2E_ADMIN_EMAIL="$ADMIN_EMAIL" E2E_ADMIN_PASSWORD="$ADMIN_PASSWORD" npm run test:e2e
-```
-
-Chi tiết: `docs/TESTING.md` mục 12.
-
-## Slice tiếp theo
-
-- OpenAPI/Swagger nội bộ.
-- TanStack Query + React Hook Form + Zod khi form/cache phức tạp hơn.
-
-## Docker (production)
-
-`Dockerfile` dùng Next standalone output (2 stage, image ~333 MB):
-
-```bash
-docker build -t rjp-frontend .
-docker run --rm -p 3100:3000 \
-  -e API_INTERNAL_URL=http://job-service:8080 \
-  -e AUTH_INTERNAL_URL=http://auth-service:8081 rjp-frontend
-```
-
-Trong `docker-compose.prod.yml`, frontend chạy sau Nginx tại `/` và gọi 2 service qua mạng nội bộ.
+Tài liệu chatbot local: [`../docs/CHATBOT.md`](../docs/CHATBOT.md).

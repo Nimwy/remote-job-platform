@@ -1,29 +1,24 @@
-export const SITE_URL = (process.env.SITE_URL ?? "http://localhost:3000").replace(/\/$/, "");
+import type { Locale } from "@/i18n/routing";
 
-export const SITE_NAME = process.env.NEXT_PUBLIC_SITE_NAME ?? "Remote Job Platform";
+export function getSiteUrl(): string {
+  const fromEnv = process.env.SITE_URL;
+  if (fromEnv) return fromEnv.replace(/\/+$/, "");
+  return process.env.NODE_ENV === "production"
+    ? "https://devremote.cc"
+    : "http://localhost:3000";
+}
 
-export const SITE_DESCRIPTION =
-  "Tìm việc làm IT remote cho thị trường Việt Nam: lọc theo danh mục, tag, loại hình, lương và múi giờ.";
-
-export function absoluteUrl(path: string, locale?: string): string {
-  if (/^https?:\/\//.test(path)) {
-    return path;
-  }
-  const clean = path.startsWith("/") ? path : `/${path}`;
-  const prefix = locale ? `/${locale}` : "";
-  return `${SITE_URL}${prefix}${clean === "/" ? "" : clean}`;
+export function absUrl(locale: Locale, path: string): string {
+  const base = getSiteUrl();
+  const clean = path === "/" ? "" : path.startsWith("/") ? path : `/${path}`;
+  return `${base}/${locale}${clean}`;
 }
 
 /**
- * Canonical + hreflang cho một trang.
- * next-intl cũng sinh Link header; khai báo ở metadata để crawler đọc trực tiếp.
+ * Canonical URL cho một trang. `hreflang` do middleware next-intl sinh tự động
+ * (`alternateLinks`, mặc định bật) dưới dạng HTTP `Link` header — không lặp lại ở đây
+ * để tránh hai bộ hreflang trùng/lệch `x-default`.
  */
-export function localeAlternates(locale: string, path: string) {
-  return {
-    canonical: absoluteUrl(path, locale),
-    languages: {
-      vi: absoluteUrl(path, "vi"),
-      en: absoluteUrl(path, "en"),
-    },
-  };
+export function alternates(locale: Locale, path: string) {
+  return { canonical: absUrl(locale, path) };
 }

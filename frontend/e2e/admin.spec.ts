@@ -1,53 +1,52 @@
 import { expect, test } from "@playwright/test";
 
-import { ADMIN_EMAIL, ADMIN_PASSWORD, E2E_LOCALE, lp } from "./helpers";
+import {
+  ADMIN_EMAIL,
+  ADMIN_PASSWORD,
+  loginApi,
+  loginUi,
+  seedPendingJob,
+  uniqueSuffix,
+} from "./helpers";
 
 test.describe("Admin area", () => {
   test.skip(!ADMIN_EMAIL || !ADMIN_PASSWORD, "Cần E2E_ADMIN_EMAIL/E2E_ADMIN_PASSWORD");
 
-  test("admin logs in and sees moderation screens", async ({ page }) => {
-    await page.goto(lp("/login"));
-    await page.locator("#email").fill(ADMIN_EMAIL);
-    await page.locator("#password").fill(ADMIN_PASSWORD);
-    await page.getByRole("button", { name: "Đăng nhập" }).click();
+  test("admin logs in and sees management screens", async ({ page }) => {
+    await loginUi(page, ADMIN_EMAIL, ADMIN_PASSWORD);
+    await expect(page).toHaveURL(/\/vi\/admin$/);
+    await expect(page.getByRole("heading", { name: /Tổng Quan Quản Trị/ })).toBeVisible();
 
-    await expect(page).toHaveURL(new RegExp(`/${E2E_LOCALE}$`));
+    await page.goto("/vi/admin/users");
+    await expect(page.getByRole("heading", { name: /Quản lý HR/ })).toBeVisible();
 
-    await page.goto(lp("/admin"));
-    await expect(page.getByRole("heading", { name: "Quản trị" })).toBeVisible();
-    await expect(page.getByText("Quản lý HR").first()).toBeVisible();
-    await expect(page.getByText("Kiểm duyệt tin").first()).toBeVisible();
+    await page.goto("/vi/admin/jobs");
+    await expect(page.getByRole("heading", { name: /Quản lý tin tuyển dụng/ })).toBeVisible();
 
-    await page.goto(lp("/admin/hr"));
-    await expect(page.getByRole("heading", { name: "Quản lý HR" })).toBeVisible();
+    await page.goto("/vi/admin/pending");
+    await expect(page.getByRole("heading", { name: /Tin chờ duyệt/ })).toBeVisible();
 
-    await page.goto(lp("/admin/jobs"));
-    await expect(page.getByRole("heading", { name: "Kiểm duyệt tin" })).toBeVisible();
-    await expect(page.getByRole("link", { name: "Chờ duyệt" })).toBeVisible();
-
-    await page.goto(lp("/admin/pending"));
-    await expect(page).toHaveURL(new RegExp(`/${E2E_LOCALE}/admin/jobs\\?status=pending$`));
-    await expect(page.getByRole("heading", { name: "Kiểm duyệt tin" })).toBeVisible();
-
-    await page.goto(lp("/admin/catalog"));
-    await expect(page.getByRole("heading", { name: "Danh mục & Tag" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Danh mục", exact: true })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Tag", exact: true })).toBeVisible();
+    await page.goto("/vi/admin/catalog");
+    await expect(page.getByRole("heading", { name: /Quản lý catalog/ })).toBeVisible();
   });
 
-  test("HR cannot open admin area", async ({ page, request }) => {
-    const email = `e2e.admin.guard.${Date.now()}@example.com`;
-    await request.post("/api/auth/register", {
-      data: { name: "Guard HR", email, password: "e2eSecret123", company_name: "Guard Corp" },
-    });
+  test("admin approves a pending job", async ({ page, request }) => {
+    await loginApi(request, ADMIN_EMAIL, ADMIN_PASSWORD);
+    const title = `E2E Pending Job ${uniqueSuffix()}`;
+    await seedPendingJob(request, title);
 
-    await page.goto(lp("/login"));
-    await page.locator("#email").fill(email);
-    await page.locator("#password").fill("e2eSecret123");
-    await page.getByRole("button", { name: "Đăng nhập" }).click();
-    await expect(page).toHaveURL(new RegExp(`/${E2E_LOCALE}/hr$`));
+    await loginUi(page, ADMIN_EMAIL, ADMIN_PASSWORD);
+    await expect(page).toHaveURL(/\/vi\/admin$/);
+    await page.goto("/vi/admin/pending");
+    await expect(page.getByRole("heading", { name: /Tin chờ duyệt/ })).toBeVisible();
 
-    await page.goto(lp("/admin"));
-    await expect(page).toHaveURL(new RegExp(`/${E2E_LOCALE}/admin/not-allowed$`));
+    const heading = page.getByRole("heading", { name: title });
+    await expect(heading).toBeVisible();
+    await heading
+      .locator('xpath=ancestor::div[contains(@class,"rounded-2xl")]')
+      .getByRole("button", { name: "Phê duyệt" })
+      .click();
+
+    await expect(page.getByRole("heading", { name: title })).toBeHidden();
   });
 });
