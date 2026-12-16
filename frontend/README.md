@@ -7,6 +7,7 @@ Slice hiện tại:
 - **Auth** — đăng nhập, đăng ký HR, đăng xuất, Google entry.
 - **HR** — dashboard + thống kê, danh sách tin và thao tác, tạo/sửa tin.
 - **Admin** — duyệt/khoá HR, kiểm duyệt tin (duyệt/từ chối/ẩn/hiện/xoá), quản lý category/tag.
+- **Chatbot** — widget nổi kiểu Messenger (ẩn ở auth/HR/Admin), gọi `/api/chat`, lưu tối đa 9 tin phía browser.
 
 ## Chạy local
 
@@ -46,8 +47,8 @@ src/
 │   ├── page.tsx             # danh sách + filter + phân trang
 │   ├── jobs/[id]/page.tsx   # chi tiết + metadata SEO
 │   └── globals.css
-├── components/              # JobCard, FilterBar, Pagination
-├── lib/                     # api client, format
+├── components/              # JobCard, FilterBar, Pagination, chat/ChatWidget...
+├── lib/                     # api client, format, chat persistence
 └── types/                   # type khớp contract backend
 ```
 

@@ -226,6 +226,7 @@ E2E_ADMIN_EMAIL="$ADMIN_EMAIL" E2E_ADMIN_PASSWORD="$ADMIN_PASSWORD" npx playwrig
 | `public.spec.ts` | job xuất hiện ở trang chủ, link slug, canonical, JSON-LD; `/jobs/{id}` cũ; sitemap + robots |
 | `hr-flow.spec.ts` | HR đăng nhập UI → tạo tin qua form → gửi duyệt → Admin duyệt → trạng thái "Đang hiển thị" |
 | `admin.spec.ts` | Admin login, 4 màn admin, HR bị chặn khỏi `/admin` |
+| `chat.spec.ts` | ChatWidget ẩn/hiện theo route, gửi tin + citation, thu nhỏ/Esc, persistence + cookie, 9 history, retry/unread, mobile, English (mock `/api/chat`) |
 
 **Seed dữ liệu**
 
@@ -252,6 +253,6 @@ npm test
 
 - Chạy `vitest run`, environment `node`, alias `@` → `src`.
 - Phạm vi: `src/lib/jobUrl.test.ts` (slug/id), `src/lib/site.test.ts` (canonical/hreflang),
-  `src/lib/format.test.ts` (salary/contact link).
+  `src/lib/format.test.ts` (salary/contact link), `src/lib/chat.test.ts` (trim/parse/history 9 tin, ẩn route).
 - CI frontend chạy `npm test` trước `npm run build`.
 - Component/UI dùng Playwright ở mục 12; chưa thêm Testing Library/jsdom.

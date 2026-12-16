@@ -1,7 +1,8 @@
 # Project State
 
 ## Current Phase
-Job Service read/sync + Auth Service register/login/refresh/admin/projection outbox.
+Local Docker stack + Chatbot MVP (job-service chat + Next.js ChatWidget + Ollama Windows).
+Deploy VPS/native tạm dừng theo phạm vi hiện tại.
 
 ## Completed
 - Ubuntu 24.04 on WSL2
@@ -79,18 +80,31 @@ Job Service read/sync + Auth Service register/login/refresh/admin/projection out
 - Optional admin seed from `ADMIN_EMAIL`/`ADMIN_PASSWORD`
 - `docs/DECISIONS.md` records the projection/versioning/internal-auth decisions
 - Integration tests with Testcontainers PostgreSQL
+- Chatbot local MVP:
+  - `POST /api/chat` trong job-service, provider OpenAI-compatible gọi Ollama Windows
+    (`qwen2.5:3b`), stub provider khi `CHAT_ENABLED=false`
+  - Retrieval job public theo category/tag/loại hình/lương/keyword + `chat/knowledge.md`
+  - Citations, rate limit in-memory 20 req/5 phút/IP, fallback `degraded=true` khi provider lỗi
+  - Trả lời theo ngôn ngữ tin nhắn user (vi/en), không lộ dữ liệu HR/Admin private
+  - Frontend ChatWidget kiểu Messenger: ẩn ở auth/HR/Admin, thu nhỏ giữ hội thoại, không nút new chat
+  - Lịch sử lưu browser (`localStorage` + session cookie), tối đa 9 tin; backend nhận tối đa 9 history
+  - Seed 20 job demo idempotent (`scripts/seed-demo-jobs.sh`)
+  - Playwright e2e mock `/api/chat` (8 test), backend chat tests (validation, rate limit, retrieval, fallback)
+  - `docs/CHATBOT.md`
 
 ## Current Architecture
-Microservices, Monorepo. Auth Service owns users/sessions/contacts; Job Service owns jobs/catalog plus read-only `hr_profiles`/`hr_profile_contacts` projections. Services communicate via internal REST (projection sync) and JWT (JWKS).
+Microservices, Monorepo. Auth Service owns users/sessions/contacts; Job Service owns jobs/catalog plus read-only `hr_profiles`/`hr_profile_contacts` projections. Services communicate via internal REST (projection sync) and JWT (JWKS). Frontend Next.js có ChatWidget gọi `/api/chat` của Job Service; LLM chạy local trên Ollama Windows.
 
 ## Next Step
-- Production go-live (domain, cert, deployment).
+- Chatbot local MVP đã chốt; tùy chọn polish: render markdown link trong câu trả lời, streaming, vector retrieval.
+- Tạm dừng deploy VPS/native; tiếp tục chạy local bằng Docker trong phạm vi hiện tại.
 - Optional: distributed rate limiting (Redis); OpenTelemetry tracing.
 - Frontend CSP with nonce/hash for inline scripts.
 - Add Admin HR listing in Job Service (needs projection data such as job_count).
 - Prepare API Gateway/observability before more services.
 
 ## Pending
+- Deploy VPS/native — tạm dừng theo phạm vi hiện tại
 - Admin `job_count` (cross-service)
 - Password reset via email (out of MVP scope)
 - Distributed rate limiting (Redis) when scaling

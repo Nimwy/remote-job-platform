@@ -334,3 +334,35 @@
 - `/v3/api-docs` và `/swagger-ui.html` chỉ truy cập trực tiếp trong mạng nội bộ.
 - Gateway/Nginx trả 404 cho `/v3/api-docs`, `/swagger-ui/`, `/swagger-ui.html` ở dev và production.
 - Không thay thế tài liệu `API_CONTRACTS.md`; OpenAPI là nguồn kiểm tra schema thực tế.
+
+## D-043 — Chatbot local: backend trong job-service + Ollama Windows
+- Chatbot là MVP local, chỉ chạy Docker local; **không deploy VPS/native** ở giai đoạn này.
+- Backend chat đặt trong `job-service` (`com.remotejobplatform.jobservice.chat`), không thêm JVM/service/DB mới.
+- `POST /api/chat` public, nhận `message` (≤ 2.000 ký tự), `locale` và `history` tối đa 9 message `user|assistant`.
+- Provider dùng OpenAI-compatible client gọi Ollama Windows (`qwen2.5:3b`); `CHAT_ENABLED=false` dùng stub provider.
+- LLM chạy native Windows theo lựa chọn của user; Docker Engine trong WSL gọi qua IP Windows host
+  (`ip route show default | awk '{print $3}'`, hiện `172.25.240.1`), không dùng `host.docker.internal`.
+- Firewall chọn phương án A: miễn firewall card `vEthernet (WSL)` bằng `DisabledInterfaceAliases`,
+  chấp nhận cảnh báo Defender; rule riêng cho Ollama không hiệu quả trên Windows 10 build 19045 / WSL 3.0.5.
+- Grounding: chỉ job public (approved, chưa hết hạn, HR ACTIVE) + `chat/knowledge.md`; citations lấy từ DB;
+  không tăng views; không lộ dữ liệu Admin/HR private; không bịa khi thiếu dữ liệu.
+- Ngôn ngữ trả lời theo tin nhắn user (vi/en), không chỉ theo locale UI; cấm trả lời tiếng Trung.
+- Khi đã khớp tag/category, không lọc thêm keyword tự do để tránh từ đệm trong câu hỏi làm rỗng kết quả.
+- Provider lỗi → trả fallback theo ngôn ngữ user với `degraded=true`, vẫn giữ citations nếu có.
+- Rate limit in-memory 20 request/5 phút/IP (fixed-window); đủ cho 1 instance local, nhiều instance cần Redis.
+- Chưa streaming, chưa vector search; thêm khi có nhu cầu thực tế.
+
+## D-044 — Lịch sử chat lưu phía trình duyệt + giới hạn 9 tin
+- Lịch sử lưu phía user trong `localStorage` key `rjp:chat:v1` (tối đa 9 message gần nhất, kèm citations);
+  server không lưu lịch sử chat, không cần bảng DB/cleanup.
+- Dùng session cookie `rjp_chat_session=1` (`Path=/; SameSite=Lax`, không `Expires`/`Max-Age`) làm dấu phiên trình duyệt:
+  không có cookie khi mount → xoá `localStorage` cũ và tạo cookie mới.
+- Kết quả: refresh/chuyển trang/đóng tab mở lại khi browser còn mở giữ lịch sử; tắt hẳn browser mất lịch sử.
+  Nếu browser bật restore tabs/session, session cookie có thể được khôi phục → lịch sử còn; xoá cookie/site data để xoá.
+- Gửi tin mới: history = tối đa 9 tin đã lưu + tin mới; backend tự thêm system prompt + knowledge + job context
+  (tổng tối đa 11 message gửi Ollama). System prompt không lưu ở browser.
+- Backend validate `history` (`@Size(max = 9)`, role chỉ `user|assistant`, content ≤ 2.000); dữ liệu localStorage
+  là không tin cậy, chỉ dùng làm ngữ cảnh hội thoại.
+- Widget ẩn ở `/login`, `/register`, `/hr/**`, `/admin/**`; không có nút “Cuộc trò chuyện mới”; thu nhỏ giữ hội thoại.
+- Trạng thái widget (đóng/mở) không lưu; lịch sử được chia sẻ giữa các tab đang mở qua sự kiện `storage`.
+- E2E Playwright mock `/api/chat` kiểm tra persistence, xoá cookie, giới hạn 9 tin, retry/unread, mobile, i18n.

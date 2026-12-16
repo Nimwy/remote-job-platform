@@ -8,7 +8,8 @@ A Microservices-based job recruitment platform built with Java and Spring Boot.
 Đã triển khai:
 
 - **Auth Service** (`:8081`) — đăng ký/đăng nhập, JWT RS256 + JWKS, refresh session, hồ sơ HR, Admin quản lý HR
-- **Job Service** (`:8080`) — job public (list/detail), catalog, HR quản lý job, Admin moderation, projection HR
+- **Job Service** (`:8080`) — job public (list/detail), catalog, HR quản lý job, Admin moderation, projection HR, chatbot `/api/chat`
+- **Chatbot** (local) — ChatWidget kiểu Messenger + backend trong `job-service`, LLM qua Ollama Windows
 
 Định hướng thêm (chưa làm): Company, Application, Notification, Search.
 
@@ -69,6 +70,7 @@ Test tích hợp dùng Testcontainers nên cần Docker đang chạy.
 - [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) — chạy local bằng Docker
 - [`docs/TESTING.md`](docs/TESTING.md) — test layers, CI, cách đọc kết quả
 - [`docs/OBSERVABILITY.md`](docs/OBSERVABILITY.md) — metrics, Prometheus/Grafana, alert
+- [`docs/CHATBOT.md`](docs/CHATBOT.md) — chatbot local, Ollama Windows, widget và lưu lịch sử chat
 - [`docs/PROJECT_STATE.md`](docs/PROJECT_STATE.md) — trạng thái hiện tại
 - [`docs/DATABASE_SCHEMA.md`](docs/DATABASE_SCHEMA.md) — bảng, constraint, index
 - [`docs/PROJECT_MAP.md`](docs/PROJECT_MAP.md) — bản đồ mã nguồn
