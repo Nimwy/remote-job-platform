@@ -1,7 +1,7 @@
 # Project State
 
 ## Current Phase
-Local Docker stack + Chatbot MVP (frontend gốc remote-it-job + job-service chat + Ollama Windows).
+Local Docker stack + Chatbot MVP (frontend gốc remote-it-job, RAG so sánh, prompt profiles, Admin AI settings, Ollama/Windows + model ngoài).
 Deploy VPS/native tạm dừng theo phạm vi hiện tại.
 
 ## Completed
@@ -12,7 +12,7 @@ Deploy VPS/native tạm dừng theo phạm vi hiện tại.
 - Docker Engine available
 - Repository initialized with microservices monorepo structure
 - Job Service scaffold: Spring Boot 4.2.0, Java 21, Maven Wrapper
-- PostgreSQL + Flyway migrations V1–V7: categories, tags, hr_profiles, jobs, job_tags, job_views, hr_profile_contacts
+- PostgreSQL + Flyway migrations V1–V8: categories, tags, hr_profiles, jobs, job_tags, job_views, hr_profile_contacts, chat_settings
 - JPA entities for the job read model
 - Public `GET /api/jobs` with keyword/category/tags/job type/salary/location/timezone filters and offset pagination
 - Public `GET /api/jobs/{id}` with HR contacts and 24h view deduplication
@@ -83,25 +83,37 @@ Deploy VPS/native tạm dừng theo phạm vi hiện tại.
 - Chatbot local MVP:
   - `POST /api/chat` trong job-service, provider OpenAI-compatible gọi Ollama Windows
     (`qwen2.5:3b`), stub provider khi `CHAT_ENABLED=false`
-  - Retrieval job public theo category/tag/loại hình/lương/keyword + `chat/knowledge.md`
+  - Retrieval job public theo category/tag/loại hình/lương/keyword/location + `chat/knowledge.md`
+  - **Prompt profiles**: `LOCAL` cho Ollama, `EXTERNAL` cho OpenAI/DeepSeek/Gemini/custom
+    (`ChatPromptBuilder`, chọn theo provider; few-shot trung tính; sanitizer chặn raw field/field labels/prompt leak)
+  - **Comparison RAG**: `ChatQueryAnalyzer` nhận diện so sánh vi/en, chuẩn hoá không dấu, tách phía;
+    exact match title/company/slug; location filter; sort lương cao/thấp hơn; comparison add-on
   - Citations, rate limit in-memory 20 req/5 phút/IP, fallback `degraded=true` khi provider lỗi
   - Trả lời theo ngôn ngữ tin nhắn user (vi/en), không lộ dữ liệu HR/Admin private; context job dạng block tự nhiên,
-    guard chặn output field thô, sắp xếp theo intent lương cao nhất/thấp nhất
+    guard chặn output field thô
+  - **Admin AI settings**: bảng `chat_settings`, AES-GCM key bằng `CHAT_SETTINGS_ENC_KEY`,
+    API Admin GET/PUT/POST test/DELETE, test-before-save bắt buộc; provider Ollama/OpenAI/DeepSeek/Gemini/custom;
+    ưu tiên DB → env → stub
+  - Frontend `/vi/admin/ai` (provider presets, key masked, test-before-save, reset `.env`), i18n vi/en
   - Frontend gốc `remote-it-job` dùng cho dự án local: ChatWidget kiểu Messenger theo theme teal,
     ẩn ở auth/HR/Admin, thu nhỏ giữ hội thoại, không nút new chat
   - Lịch sử lưu browser (`localStorage` + session cookie), tối đa 9 tin; backend nhận tối đa 9 history
   - Seed 20 job demo idempotent (`scripts/seed-demo-jobs.sh`)
-  - Playwright e2e (26 test, gồm 8 test chat mock `/api/chat` + render markdown an toàn),
-    backend chat tests (validation, rate limit, retrieval, salary ranking, fallback)
+  - Playwright e2e (28 test, gồm 8 test chat mock `/api/chat`, render markdown an toàn, 2 test admin-ai),
+    frontend unit (68 test), backend tests (143 test: validation, rate limit, retrieval/comparison,
+    prompt profiles, crypto/priority/Admin AI settings API với mock HTTP server)
   - `docs/CHATBOT.md`
 
 ## Current Architecture
 Microservices, Monorepo. Auth Service owns users/sessions/contacts; Job Service owns jobs/catalog plus read-only `hr_profiles`/`hr_profile_contacts` projections. Services communicate via internal REST (projection sync) and JWT (JWKS). Frontend Next.js gốc `remote-it-job` có ChatWidget gọi `/api/chat` của Job Service qua rewrite tách
-auth-service/job-service; LLM chạy local trên Ollama Windows.
+auth-service/job-service; Admin UI `/admin/ai` quản lý provider AI trong DB; LLM chạy local trên Ollama Windows
+hoặc model ngoài OpenAI/DeepSeek/Gemini/custom; chatbot dùng RAG + comparison intent, không function calling.
 
 ## Next Step
-- Chatbot local MVP đã chốt (gồm render markdown link an toàn); tùy chọn polish: streaming, vector retrieval,
-  template deterministic cho thêm intent.
+- Chatbot local MVP đã chốt (prompt profiles, comparison RAG, Admin AI settings, test-before-save);
+  tùy chọn polish: streaming, vector retrieval, template deterministic cho thêm intent, function calling sau này.
+- Thử model ngoài thật (OpenAI/DeepSeek/Gemini) bằng API key người dùng khi có; hiện mới test logic bằng
+  mock HTTP server + test Ollama thật qua Admin UI.
 - Tạm dừng deploy VPS/native; tiếp tục chạy local bằng Docker trong phạm vi hiện tại.
 - Optional: distributed rate limiting (Redis); OpenTelemetry tracing.
 - Frontend CSP with nonce/hash for inline scripts.
@@ -110,6 +122,7 @@ auth-service/job-service; LLM chạy local trên Ollama Windows.
 
 ## Pending
 - Deploy VPS/native — tạm dừng theo phạm vi hiện tại
+- Thử model ngoài thật với API key thật (OpenAI/DeepSeek/Gemini)
 - Admin `job_count` (cross-service)
 - Password reset via email (out of MVP scope)
 - Distributed rate limiting (Redis) when scaling

@@ -394,3 +394,60 @@
 - Frontend render markdown cơ bản an toàn (`**bold**`, bullet, link nội bộ) thay vì để lộ cú pháp thô;
   không render HTML người dùng.
 - Chưa làm streaming, vector search hay template câu trả lời cho mọi intent; thêm khi có nhu cầu thực tế.
+
+## D-047 — Prompt profiles LOCAL/EXTERNAL
+- `ChatPromptBuilder` tách 2 profile:
+  - `LOCAL` cho Ollama local: prompt ngắn gọn, ít rule, few-shot ngắn vi/en, tập trung chống copy raw format.
+  - `EXTERNAL` cho OpenAI/DeepSeek/Gemini/custom: rule chặt hơn về grounding, cấm kiến thức ngoài,
+    chống prompt injection/role-play/hỏi system prompt, chống bảng/heading/code block/URL.
+- Chọn tự động theo provider: `ollama` → LOCAL; các provider khác → EXTERNAL.
+- Common rules dùng chung: trả lời theo ngôn ngữ tin nhắn user, không tiếng Trung, chỉ dùng JOBS/KNOWLEDGE,
+  không bịa, không lộ internal context/private data, `**bold**` + bullet, tối đa 3 bullet/2–3 đoạn ngắn.
+- Few-shot dùng tên trung tính, không gắn job/công ty demo để tránh model nhắc lại dữ liệu ví dụ.
+- Thêm hook `intentAddon` để gắn luật theo intent (dùng cho comparison ở D-048).
+- Thêm env `CHAT_PROVIDER` (mặc định `ollama`) cho nhánh env fallback.
+- Sanitizer mở rộng: chặn raw field, field-label dump kể cả dạng bullet (`- Công ty:`, `- Lương:`),
+  và lộ prompt/section (`===== KNOWLEDGE`, `===== JOBS`, `system prompt`, `developer instructions`).
+- Không dùng function calling.
+
+## D-048 — Comparison RAG
+- Thay vì function calling, bổ sung RAG cho câu hỏi so sánh:
+  - `ChatQueryAnalyzer` nhận diện intent so sánh vi/en (`so sánh`, `so với`, `khác nhau`, `hay`, `vs`,
+    `versus`, `compare`, `which is better`...), chuẩn hoá tiếng Việt không dấu, tách phía so sánh.
+  - `JobRetrievalService` ưu tiên exact match title/company/slug của job public; phrase dài trước để
+    tránh title ngắn match nhầm bên trong title dài; giữ thứ tự user nhắc đến.
+  - So sánh 2 job cụ thể → trả đúng các job đó; so sánh theo tag/category → retrieval từng phía,
+    merge + dedupe; thêm location filter theo dữ liệu DB (chuẩn hoá có/không dấu, alias `hcm`/`sai gon`/
+    `da nang`, bỏ qua location generic như `remote`/`vietnam`).
+  - Mở rộng từ khoá lương so sánh (`cao hơn`, `thấp hơn`, `higher`, `lower`, `better pay`) để sort
+    theo lương đúng; stopword thêm từ so sánh/xếp hạng.
+- `ChatPromptBuilder.comparisonAddon(profile, language)` thêm luật so sánh cho cả LOCAL/EXTERNAL:
+  chỉ so sánh job trong JOBS, nêu lương/địa điểm/hình thức/kỹ năng/kinh nghiệm, trade-off, thiếu job thì
+  nói không tìm thấy, không bảng/URL.
+- Không đổi contract `/api/chat`; frontend không cần sửa.
+- Giới hạn: vẫn là rule/intent RAG, không phải open-ended tool calling; câu hỏi thống kê tự do phức tạp
+  cần intent riêng hoặc vector search/function calling sau này.
+
+## D-049 — Admin AI settings + lưu API key trong DB
+- Cấu hình AI lưu trong DB `job_service` (migration V8 `chat_settings` một dòng `id=1`):
+  provider, base_url, model, api_key_encrypted, enabled, updated_at, updated_by.
+- Thứ tự ưu tiên runtime: DB `enabled=true` → DB config; DB row `enabled=false` → stub/tắt;
+  chưa có DB row → env `CHAT_*` nếu `CHAT_ENABLED=true`; còn lại → stub.
+- API key lưu **mã hoá AES-256-GCM** bằng `CHAT_SETTINGS_ENC_KEY` (base64 32 byte, nonce ngẫu nhiên);
+  thiếu key khi cần lưu/giải mã → lỗi rõ ràng, không lưu plaintext. Response luôn masked (`••••1234`),
+  không trả raw key; UI không đổ raw key vào input, xoá input key sau khi lưu.
+- Admin API `GET/PUT/POST test/DELETE /api/admin/chat-settings`, yêu cầu JWT role ADMIN:
+  - `POST /test`: gọi thử `/chat/completions` prompt ngắn (`Reply with OK.`, `max_tokens=8`), trả latency
+    hoặc `422 chat.test_failed` an toàn (không lộ key); key rỗng dùng key DB/env nếu cùng provider.
+  - `PUT`: **test kết nối lại phía server trước khi ghi DB**; fail thì không lưu, giữ config cũ.
+    Key rỗng giữ key cũ nếu cùng provider; đổi provider thiếu key (OpenAI/DeepSeek/Gemini) → 422.
+  - `DELETE`: xoá config DB, quay lại env/stub.
+- Provider hỗ trợ: `ollama` (key không bắt buộc), `openai`, `deepseek`, `gemini` (dùng endpoint
+  OpenAI-compatible `.../v1beta/openai`), `custom` (OpenAI-compatible, key không bắt buộc).
+  `ChatProviderConfig`/`ChatProviderFactory` tạo provider động; `OpenAiCompatibleChatProvider` nhận
+  config runtime; profile prompt chọn theo provider (custom → EXTERNAL).
+- UI Admin `/vi/admin/ai` trong frontend gốc: provider cards, presets, base URL/model/API key,
+  toggle bật, nút test (bắt buộc thành công mới enable Lưu; sửa field reset trạng thái), reset `.env`.
+- Bảo mật local-only: chỉ Admin, không log key, validate base URL http/https; chưa deploy VPS nên
+  chưa siết SSRF/allowlist/audit; cần bổ sung nếu mở public. Model ngoài thật chưa test với key thật
+  (integration test dùng mock HTTP server; Ollama thật đã test qua Admin UI).

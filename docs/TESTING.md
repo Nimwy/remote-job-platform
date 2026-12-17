@@ -228,6 +228,7 @@ E2E_ADMIN_EMAIL="$ADMIN_EMAIL" E2E_ADMIN_PASSWORD="$ADMIN_PASSWORD" npx playwrig
 | `hr.spec.ts` | HR dashboard, tạo job qua form → gửi duyệt → Admin duyệt |
 | `admin.spec.ts` | Admin login, 4 màn quản trị, duyệt pending job |
 | `chat.spec.ts` | ChatWidget ẩn/hiện theo route, gửi tin + citation, thu nhỏ/Esc, persistence + cookie, 9 history, retry/unread, mobile, English, render bold/link an toàn (mock `/api/chat`) |
+| `admin-ai.spec.ts` | Admin `/vi/admin/ai`: test-before-save, lưu cấu hình OpenAI, key masked/không lộ raw key, test fail giữ Lưu disabled, sửa field reset trạng thái test (mock `/api/admin/chat-settings**`) |
 
 **Seed dữ liệu**
 
@@ -253,8 +254,29 @@ cd frontend
 npm test
 ```
 
-- Chạy `vitest run`, environment `node`, alias `@` → `src`.
+- Chạy `vitest run`, environment `node`, alias `@` → `src` (component test dùng Testing Library/jsdom).
 - Phạm vi: component (`CompanyLogo`, `JobForm.dirty`), hooks (`useAdmin`), services (`admin`, `auth`, `hr`, `jobs`),
-  lib (`api`, `date`, `structured-data`, `url`, `chat`: trim/parse/history 9 tin, ẩn route).
+  lib (`api`, `date`, `structured-data`, `url`, `chat`: trim/parse/history 9 tin, ẩn route;
+  `aiSettings`: presets/required key/signature test-before-save).
 - CI frontend chạy `npm test` trước `npm run build`.
 - Dùng Testing Library/jsdom cho component test; UI luồng đầy đủ dùng Playwright ở mục 12.
+
+## 14. Chatbot backend tests
+
+```bash
+cd services/job-service && ./mvnw test
+```
+
+- `ChatPromptBuilderTest`: mapping provider → LOCAL/EXTERNAL, common safety rules, external guardrails,
+  comparison add-on, localized job context, không còn tên job/công ty demo trong few-shot.
+- `ChatQueryAnalyzerTest`: normalize tiếng Việt không dấu, intent so sánh vi/en, tách phía, phrase boundary.
+- `ChatServiceTest`: chọn prompt profile theo provider, comparison add-on theo intent, sanitizer raw field/
+  bullet field-label/prompt leak, fallback khi provider lỗi.
+- `ChatRetrievalIntegrationTest`: job public, loại pending/expired/blocked, category/salary/tag/keyword,
+  sort lương cao/thấp, exact job comparison, tách phía Java/Python, location có dấu, không tăng views.
+- `ChatSettingsCryptoTest`: AES-GCM encrypt/decrypt nonce ngẫu nhiên, thiếu/sai key, tampered ciphertext.
+- `ChatSettingsServiceTest`: priority DB/env/stub, DB disabled, masking key.
+- `AdminChatSettingsApiIntegrationTest`: 401/403, GET stub/db, test connection qua mock `HttpServer`,
+  PUT test-before-save, lưu key mã hoá + mask, giữ key cũ cùng provider, đổi provider thiếu key bị chặn,
+  Ollama lưu không cần key, DELETE reset.
+- Test key `CHAT_SETTINGS_ENC_KEY` cho integration test được inject trong `AbstractIntegrationTest`.

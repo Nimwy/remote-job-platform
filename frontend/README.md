@@ -81,10 +81,11 @@ src/
 ├── app/[locale]/...        # public, login/register, HR, Admin
 ├── components/             # NavBar, JobCard, JobForm, admin/*, hr/*, ui/*
 ├── hooks/                  # useAuth, useHr, useAdmin (TanStack Query)
-├── services/               # jobs, auth, hr, admin, chat
+├── services/               # jobs, auth, hr, admin, chat, chatSettings
 ├── hooks/                  # useAuth, useHr, useAdmin, useChat
 ├── components/chat/        # ChatWidget, ChatLauncher, ChatPanel, ChatMessage
-├── lib/                    # api client, server fetch, errors, SEO helpers
+├── components/admin/       # AdminAiSettings...
+├── lib/                    # api client, server fetch, errors, chat/aiSettings helpers
 ├── i18n/                   # next-intl routing/navigation
 └── types/                  # types khớp contract backend
 e2e/                        # Playwright specs (public/auth/hr/admin/chat) + helpers
@@ -98,5 +99,19 @@ messages/                   # vi.json, en.json
   `localStorage` (`rjp:chat:v1`) + session cookie `rjp_chat_session`.
 - Citations là chip link locale-aware; assistant render `**bold**`, bullet và link nội bộ an toàn.
 - E2E `e2e/chat.spec.ts` mock `/api/chat` (8 test); chạy trong full suite `npx playwright test`.
+
+## Admin AI settings
+
+- Trang `/vi/admin/ai` (link **Cài đặt AI** trong sidebar Admin) cho phép chọn provider
+  Ollama local / OpenAI / DeepSeek / Gemini (OpenAI-compatible) / Custom.
+- Form Base URL, Model, API key (`type=password`, placeholder masked key đã lưu) và toggle bật chatbot.
+- **Bắt buộc Kiểm tra kết nối thành công mới enable Lưu cấu hình**; sửa field sẽ reset trạng thái test.
+  Backend vẫn test lại trước khi ghi DB; API key không bao giờ được trả raw hay đổ vào DOM.
+- Nút **Khôi phục cấu hình .env** xoá cấu hình DB để quay lại fallback env/stub.
+- Service `src/services/chatSettings.ts`; helper preset/signature `src/lib/aiSettings.ts`;
+  component `src/components/admin/AdminAiSettings.tsx`; test `e2e/admin-ai.spec.ts`,
+  `src/lib/aiSettings.test.ts`.
+- Lưu ý: `api_key` chỉ gửi lên server khi test/lưu và input bị xoá sau khi lưu; server lưu mã hoá
+  bằng `CHAT_SETTINGS_ENC_KEY` (không nằm trong frontend).
 
 Tài liệu chatbot local: [`../docs/CHATBOT.md`](../docs/CHATBOT.md).

@@ -6,8 +6,10 @@ Chatbot tư vấn việc làm remote cho Remote Job Platform, chạy **local b�
 - Frontend là bản giao diện gốc của dự án `remote-it-job` (Next.js 16 + React 19 + Tailwind 4
   + TanStack Query + next-intl), bao gồm ChatWidget nổi kiểu Messenger.
 - Backend gồm `auth-service :8081` + `job-service :8080`; Next rewrite `/api/**` tới đúng service.
-- LLM chạy trên **Ollama Windows** qua API OpenAI-compatible.
+- LLM chạy local trên **Ollama Windows** hoặc model ngoài (OpenAI / DeepSeek / Gemini /
+  custom OpenAI-compatible) cấu hình qua Admin UI `/admin/ai`.
 - Lịch sử chat lưu **phía trình duyệt người dùng**, không lưu DB server.
+- Không dùng function calling; retrieval là RAG + intent/format prompt theo provider.
 
 > Phạm vi hiện tại là MVP local. **Không deploy VPS/native** trong giai đoạn này; nhánh
 > `deploy/docker` giữ trạng thái Docker gốc, công việc chatbot nằm trên nhánh `feature/chatbot`.
@@ -20,16 +22,20 @@ Browser (ChatWidget trong frontend gốc remote-it-job)
    ▼
 Next.js :3000
    ├─ /api/auth/**, /api/admin/users/**, /api/hr/profile → auth-service :8081
-   └─ /api/** còn lại (gồm /api/chat)                   → job-service :8080
+   ├─ /api/** còn lại (gồm /api/chat, /api/admin/chat-settings) → job-service :8080
+   └─ Admin UI /admin/ai ── GET/PUT/POST test/DELETE /api/admin/chat-settings → job-service
                                           │
                                           ├─ ChatRateLimiter (in-memory, 20 req / 5 phút / IP)
                                           ├─ ChatLanguageDetector (vi/en theo tin nhắn user)
-                                          ├─ JobRetrievalService (DB public jobs, sort theo intent)
+                                          ├─ ChatQueryAnalyzer (so sánh, chuẩn hoá không dấu, tách phía)
+                                          ├─ JobRetrievalService (DB public jobs, exact match, location, salary)
                                           ├─ KnowledgeService (chat/knowledge.md)
-                                          └─ ChatService → ChatProvider
-                                               ├─ CHAT_ENABLED=true  → OpenAiCompatibleChatProvider
-                                               │                         → Ollama Windows :11434/v1
-                                               └─ CHAT_ENABLED=false → StubChatProvider
+                                          ├─ ChatPromptBuilder (LOCAL cho Ollama / EXTERNAL cho model ngoài)
+                                          ├─ ChatSettingsService + chat_settings DB + AES-GCM key
+                                          └─ ChatProviderFactory → OpenAiCompatibleChatProvider
+                                               ├─ DB enabled=true → config DB (Ollama/OpenAI/DeepSeek/Gemini/custom)
+                                               ├─ DB absent + CHAT_ENABLED=true → config .env
+                                               └─ còn lại → StubChatProvider
 ```
 
 Thành phần backend trong
@@ -38,13 +44,17 @@ Thành phần backend trong
 | Thành phần | Vai trò |
 |---|---|
 | `ChatController` | `POST /api/chat`, lấy client IP cho rate limiter |
-| `ChatService` | Dựng system prompt + history, format job context tự nhiên, guard output thô, trả citations/fallback |
+| `ChatService` | Dựng prompt + history, gọi provider động, sanitize output, trả citations/fallback |
+| `ChatPromptBuilder` | 2 profile prompt: `LOCAL` (Ollama) và `EXTERNAL` (OpenAI/DeepSeek/Gemini/custom) + add-on so sánh |
+| `ChatQueryAnalyzer` | Chuẩn hoá tiếng Việt không dấu, nhận diện intent so sánh vi/en, tách phía so sánh |
 | `ChatLanguageDetector` | Nhận diện tiếng Việt/Anh theo nội dung tin nhắn; câu mơ hồ fallback `locale` |
-| `JobRetrievalService` | Truy vấn job công khai theo category/tag/loại hình/lương/keyword |
+| `JobRetrievalService` | Truy vấn job công khai: category/tag/keyword/type/lương/vị trí, exact title/company/slug, sort theo intent |
 | `KnowledgeService` | Nạp `src/main/resources/chat/knowledge.md` |
 | `ChatRateLimiter` | Fixed-window in-memory theo IP; vượt ngưỡng trả `429 rate_limit_exceeded` |
-| `OpenAiCompatibleChatProvider` | Gọi `/chat/completions` của Ollama, bật khi `CHAT_ENABLED=true` |
-| `StubChatProvider` | Trả lời cố định khi `CHAT_ENABLED=false` |
+| `ChatSettingsService` / `ChatSettingsCrypto` | Lưu/đọc cấu hình provider trong DB, mã hoá API key AES-256-GCM |
+| `ChatProviderFactory` | Chọn provider từ config DB/env hoặc stub |
+| `OpenAiCompatibleChatProvider` | Gọi `/chat/completions` (Ollama hoặc model OpenAI-compatible) |
+| `StubChatProvider` | Trả lời cố định khi chatbot chưa được cấu hình |
 
 ## 2. API `POST /api/chat`
 
@@ -89,33 +99,51 @@ Response:
 - Chỉ dùng dữ liệu public: job thỏa `approved`, chưa hết hạn, HR `ACTIVE`; category/tag active.
 - Không lộ dữ liệu admin/HR private, không trả lời từ bảng `users`/`sessions` hay job nháp/chờ duyệt/bị ẩn.
 - Retrieval **không tăng `views`**.
-- System prompt luôn được dựng ở backend, gồm:
-  - quy tắc trả lời đúng ngôn ngữ của tin nhắn user (không chỉ theo locale UI), cấm trả lời tiếng Trung;
-  - nội dung `knowledge.md`;
-  - tối đa `CHAT_MAX_JOBS` (mặc định 5) job public liên quan, trình bày dạng block dễ đọc
+- System prompt luôn được dựng ở backend bởi `ChatPromptBuilder` với 2 profile:
+  - **LOCAL** (Ollama): prompt ngắn gọn, ít rule, few-shot ngắn vi/en, tập trung chống copy raw format.
+  - **EXTERNAL** (OpenAI/DeepSeek/Gemini/custom): rule chặt hơn về grounding, cấm kiến thức ngoài,
+    chống prompt injection/role-play/hỏi system prompt, chống lan man và markdown bảng/heading.
+  - Chọn tự động theo provider đang active (`ollama` → LOCAL; còn lại → EXTERNAL).
+  - Common rules: trả lời theo ngôn ngữ tin nhắn user, không tiếng Trung; được `**bold**` + bullet;
+    tối đa 3 bullet hoặc 2–3 đoạn ngắn; không bảng/heading/code block/HTML/URL.
+  - Few-shot dùng tên trung tính, không gắn job/công ty demo.
+  - Nội dung `knowledge.md`; tối đa `CHAT_MAX_JOBS` (mặc định 5) job public dạng block dễ đọc
     (tên job, công ty, lương, địa điểm, hình thức, kỹ năng, mô tả/yêu cầu rút gọn);
-    **không** đưa internal id hay URL thô vào context;
-  - ví dụ few-shot (vi/en) về câu trả lời tự nhiên, ngắn gọn.
+    **không** đưa internal id hay URL thô vào context.
+  - Khi intent so sánh, gắn thêm comparison add-on theo profile/ngôn ngữ.
 - Nếu không đủ dữ liệu, bot phải nói không đủ thông tin và không bịa.
-- Nếu model vẫn trả dạng field thô (`id=`, `company=`, ` | `...), backend thay bằng câu tóm tắt
-  gọn từ top job (không gọi lại LLM); `degraded` vẫn `false` vì provider đã trả lời.
+- Sanitizer sau provider thay câu trả lời bằng tóm tắt gọn từ top job nếu model trả:
+  - raw field (`id=`, `company=`, ` | `...);
+  - field-label dump kiểu `Company:/Salary:/Location:` hoặc `- Công ty:/- Lương:` (≥2 nhãn);
+  - lộ prompt/section (`===== KNOWLEDGE`, `===== JOBS`, `system prompt`, `developer instructions`).
+  `degraded` vẫn `false` vì provider đã trả lời.
 - Bot không nhận câu hỏi riêng tư của Admin/HR; widget cũng bị ẩn ở các khu vực đó.
 - `history` từ browser là dữ liệu không tin cậy: backend validate role/nội dung/độ dài và luôn tự thêm system prompt, không nhận system prompt từ client.
 
 ### Retrieval
 
-1. Luôn lọc job public (`JobSpecifications.publiclyVisible`).
-2. Khớp category active và/hoặc tag active theo tên/slug.
-3. Nếu **không** khớp category/tag: tìm thêm bằng keyword tự do trong title/description (bỏ stopword).
-   Nếu đã khớp tag/category thì không lọc thêm keyword tự do để tránh từ đệm trong câu hỏi làm rỗng kết quả.
-4. Áp filter loại hình (`fulltime`/`parttime`/`freelance`/`contract`) và lương tối thiểu nếu câu hỏi có số tiền.
-5. Nhận diện ý định xếp hạng lương:
-   - “lương cao nhất / highest / top paying” → chỉ lấy job có lương, sort `salary_max` giảm dần (null cuối);
-   - “lương thấp nhất / lowest / minimum” → sort lương tăng dần (null cuối).
+1. Luôn lọc job public (`JobSpecifications.publiclyVisible`), không tăng `views`.
+2. **Exact match job được nêu tên**: match title/company/slug (đã chuẩn hoá không dấu) trong câu hỏi;
+   phrase dài ưu tiên trước để tránh title ngắn match nhầm bên trong title dài; giữ thứ tự user nhắc.
+   Nếu so sánh và tìm thấy ≥2 job cụ thể → trả đúng các job đó.
+3. **Comparison RAG** khi câu hỏi có intent so sánh (`so sánh`, `so với`, `khác nhau`, `hay`, `vs`,
+   `versus`, `compare`, `which is better`, ...):
+   - tách phía so sánh theo `vs/versus/so với/với/hay/hoặc/or/và/and`;
+   - retrieval từng phía, merge + dedupe, mỗi phía có đại diện.
+4. Khớp category active và/hoặc tag active theo tên/slug (theo biên từ, chuẩn hoá không dấu).
+5. Nếu **không** khớp category/tag: tìm thêm bằng keyword tự do trong title/description (bỏ stopword).
+   Nếu đã khớp tag/category thì không lọc thêm keyword tự do để tránh từ đệm làm rỗng kết quả.
+6. Áp filter loại hình (`fulltime`/`parttime`/`freelance`/`contract`), lương tối thiểu nếu có số tiền,
+   và **location** nhận diện theo dữ liệu job public (`Hà Nội` ↔ `Ha Noi`, alias `hcm`/`sai gon`/`da nang`,
+   bỏ qua location generic như `remote`/`vietnam`).
+7. Nhận diện ý định xếp hạng lương:
+   - “lương cao nhất / cao hơn / highest / top paying / higher” → chỉ lấy job có lương,
+     sort `salary_max` giảm dần (null cuối);
+   - “lương thấp nhất / thấp hơn / lowest / lower” → sort lương tăng dần (null cuối).
    Job phù hợp nhất vì thế luôn đứng đầu context.
-6. Các câu hỏi khác sắp theo `created_at` giảm dần; giới hạn `CHAT_MAX_JOBS`.
-7. Bỏ stopword cho cả từ xếp hạng (`cao`, `nhất`, `nào`, `vậy`, `highest`, `top`, ...) để câu hỏi
-   không bị lọc sai bởi keyword tự do.
+8. Các câu hỏi khác sắp theo `created_at` giảm dần; giới hạn `CHAT_MAX_JOBS`.
+9. Stopword bao gồm cả từ xếp hạng/so sánh (`cao`, `nhất`, `nào`, `vậy`, `so`, `sánh`, `highest`, `top`, ...)
+   để câu hỏi không bị lọc sai bởi keyword tự do.
 
 Knowledge bổ sung: `services/job-service/src/main/resources/chat/knowledge.md`
 (quy trình đăng tin, trạng thái HR, tìm kiếm, liên hệ HR, giới hạn trả lời). Sửa file này rồi rebuild `job-service`.
@@ -126,15 +154,23 @@ Biến môi trường trong `infrastructure/.env` (local, không commit) và `.e
 
 | Biến | Mặc định trong code | Local Docker | Ý nghĩa |
 |---|---|---|---|
-| `CHAT_ENABLED` | `false` | `true` | Bật provider gọi Ollama; `false` dùng stub |
-| `CHAT_BASE_URL` | `http://localhost:11434/v1` | `http://172.25.240.1:11434/v1` | Base URL OpenAI-compatible của Ollama Windows |
-| `CHAT_API_KEY` | rỗng | `ollama` | Ollama bỏ qua giá trị, cần có để client gửi Bearer |
-| `CHAT_MODEL` | `qwen2.5:3b` | `qwen2.5:3b` | Model Ollama |
+| `CHAT_ENABLED` | `false` | `true` | Bật **env fallback** khi DB chưa có cấu hình |
+| `CHAT_PROVIDER` | `ollama` | `ollama` | `ollama` (prompt LOCAL) hoặc `openai`/`deepseek`/`gemini`/`custom` (EXTERNAL) cho env fallback |
+| `CHAT_BASE_URL` | `http://localhost:11434/v1` | `http://172.25.240.1:11434/v1` | Base URL OpenAI-compatible (Ollama hoặc model ngoài) |
+| `CHAT_API_KEY` | rỗng | `ollama` | Bearer key cho provider env; Ollama bỏ qua giá trị |
+| `CHAT_SETTINGS_ENC_KEY` | rỗng | sinh ngẫu nhiên (không commit) | Base64 32 byte để mã hoá API key lưu DB Admin AI settings (`openssl rand -base64 32`) |
+| `CHAT_MODEL` | `qwen2.5:3b` | `qwen2.5:3b` | Model env fallback |
 | `CHAT_TIMEOUT_MS` | `60000` | `60000` | Timeout gọi LLM |
 | `CHAT_MAX_HISTORY` | `9` | `9` | Số history message tối đa backend nhận |
 | `CHAT_MAX_JOBS` | `5` | `5` | Số job public đưa vào context |
 | `CHAT_RATE_LIMIT` | `20` | `20` | Số request tối đa / cửa sổ / IP |
 | `CHAT_RATE_WINDOW_SECONDS` | `300` | `300` | Độ dài cửa sổ rate limit (giây) |
+
+Thứ tự ưu tiên cấu hình runtime:
+1. DB `chat_settings` có `enabled=true` → dùng provider/model/base URL/API key trong DB.
+2. DB có row nhưng `enabled=false` → tắt chatbot (stub).
+3. Chưa có DB row → dùng `CHAT_*` env nếu `CHAT_ENABLED=true`.
+4. Còn lại → `StubChatProvider`.
 
 Rate limiter là in-memory theo instance; đủ cho 1 instance local. Nhiều instance cần Redis (chưa làm).
 
@@ -280,11 +316,63 @@ frontend/messages/vi.json, en.json                 # key "chat"
 `localStorage` lưu vài KB, không tốn storage server; đổi lại user có thể xem/sửa bằng DevTools,
 vì vậy backend vẫn validate history và không tin nội dung từ client.
 
-## 9. Chạy local và kiểm tra
+## 9. Admin AI settings (UI + API)
+
+Admin có thể chọn provider/model và nhập API key ngoài trực tiếp tại **`/vi/admin/ai`**
+(link **Cài đặt AI** trong sidebar Admin) mà không cần sửa `.env` hay restart `job-service`.
+
+### Provider hỗ trợ
+
+| Provider | Base URL mặc định | Model gợi ý | API key |
+|---|---|---|---|
+| `ollama` | URL hiện tại hoặc `http://localhost:11434/v1` | `qwen2.5:3b` | Không bắt buộc |
+| `openai` | `https://api.openai.com/v1` | `gpt-4o-mini` | Bắt buộc |
+| `deepseek` | `https://api.deepseek.com/v1` | `deepseek-chat` | Bắt buộc |
+| `gemini` | `https://generativelanguage.googleapis.com/v1beta/openai` | `gemini-2.0-flash` | Bắt buộc |
+| `custom` | người dùng nhập | người dùng nhập | Không bắt buộc |
+
+Gemini dùng endpoint **OpenAI-compatible** để tái sử dụng `OpenAiCompatibleChatProvider`;
+chưa có adapter native Gemini API. Provider `custom` được xếp prompt profile **EXTERNAL**.
+
+### Lưu trữ & bảo mật
+
+- Bảng `chat_settings` (migration `V8__create_chat_settings.sql`) chỉ 1 dòng (`id=1`):
+  `provider`, `base_url`, `model`, `api_key_encrypted`, `enabled`, `updated_at`, `updated_by`.
+- API key được mã hoá **AES-256-GCM** bằng key từ `CHAT_SETTINGS_ENC_KEY` (nonce ngẫu nhiên mỗi lần lưu).
+  Thiếu key mà cần lưu/giải mã API key → lỗi rõ ràng (`chat.settings_encryption_not_configured`),
+  không lưu plaintext.
+- Response API chỉ trả `api_key_configured` + `api_key_masked` (ví dụ `••••1234`), **không bao giờ** trả raw key.
+- UI không đổ raw key vào input; sau khi lưu input key được xoá. Để trống key khi giữ nguyên provider
+  nghĩa là dùng key đã lưu; đổi sang provider khác mà thiếu key (OpenAI/DeepSeek/Gemini) → `422 chat.api_key_required`.
+- Không log request body/API key; lỗi test provider chỉ trả message an toàn.
+
+### Admin API (JWT role `ADMIN`)
+
+| Method + path | Mô tả |
+|---|---|
+| `GET /api/admin/chat-settings` | Trả provider/base_url/model/enabled/api_key_configured/api_key_masked/source/updated_at. `source`: `db` \| `env` \| `stub`. |
+| `POST /api/admin/chat-settings/test` | Body `{provider, base_url, model, api_key?}`; gọi thử `/chat/completions` với prompt ngắn (`Reply with OK.`, `max_tokens=8`), trả `{ok, latency_ms, message}` hoặc `422 chat.test_failed`. Key rỗng dùng key DB/env nếu cùng provider. |
+| `PUT /api/admin/chat-settings` | Validate input, **test kết nối trước khi ghi DB**; fail thì không lưu, cấu hình cũ giữ nguyên. Thành công mới mã hoá key + upsert, trả masked config. `enabled` mặc định `true`. |
+| `DELETE /api/admin/chat-settings` | Xoá cấu hình DB, quay lại fallback `.env` hoặc stub. |
+
+### Luồng UI
+
+1. Mở `/vi/admin/ai` → tải cấu hình hiện tại (`source`: DB/env/stub).
+2. Chọn provider; form tự điền Base URL/Model preset (có thể sửa).
+3. Nhập API key nếu cần (hoặc để trống để giữ key đã lưu cùng provider).
+4. Bấm **Kiểm tra kết nối**; thành công mới enable **Lưu cấu hình**.
+5. Thay đổi bất kỳ provider/Base URL/Model/API key → reset trạng thái test, phải test lại.
+6. Bấm **Lưu cấu hình** → backend test lại lần nữa trước khi ghi DB.
+7. **Khôi phục cấu hình .env** (khi đang dùng DB) → `DELETE`, quay lại env/stub.
+
+> Bảo mật: đây là tính năng local cho Admin đã đăng nhập. Nếu triển khai public cần siết thêm
+> allowlist/SSRF cho Base URL, quản lý secret tập trung và audit log; hiện **không deploy VPS**.
+
+## 10. Chạy local và kiểm tra
 
 ### Backend + Ollama
 
-1. Bật Ollama Windows với `OLLAMA_HOST=0.0.0.0:11434`, kiểm tra listener/firewall ở mục 5–6.
+1. Bật Ollama Windows với `OLLAMA_HOST=0.0.0.0:11434`, kiểm tra listener/firewall ở mục 6–7.
 2. Cấu hình `infrastructure/.env` (`CHAT_ENABLED=true`, `CHAT_BASE_URL=http://<WIN_IP>:11434/v1`, ...).
 3. Build và chạy:
 
@@ -329,7 +417,7 @@ Mở `http://localhost:3000/vi`, nhấn nút chat ở góc phải dưới.
 Chạy từ thư mục gốc repo (dùng subshell để không đổi `cwd`):
 
 ```bash
-# Backend: validation, rate limit, fallback, retrieval, salary ranking
+# Backend: validation, rate limit, fallback, retrieval/comparison, prompt profiles, AI settings
 (cd services/job-service && ./mvnw test)
 
 # Frontend unit + build
@@ -347,7 +435,9 @@ Chạy từ thư mục gốc repo (dùng subshell để không đổi `cwd`):
 Public e2e tự tạo job riêng qua API nên không phụ thuộc job demo nằm trong top 9.
 
 E2E chat mock kiểm tra: hiện/ẩn theo route, mở/thu nhỏ/Esc, gửi tin + citation, typing/error/retry,
-unread badge, persistence qua refresh/tab mới, xoá cookie, giới hạn 9 history, mobile, tiếng Anh.
+unread badge, persistence qua refresh/tab mới, xoá cookie, giới hạn 9 history, mobile, tiếng Anh,
+render bold/link an toàn. E2E `admin-ai.spec.ts` mock API kiểm tra form, test-before-save,
+lỗi test, reset trạng thái khi sửa field và không lộ key.
 
 ### Kiểm tra tay với Ollama thật
 
@@ -358,8 +448,19 @@ unread badge, persistence qua refresh/tab mới, xoá cookie, giới hạn 9 his
 - Refresh, mở tab mới, đóng tab/mở lại khi browser còn mở → còn lịch sử; tắt hẳn browser → mất lịch sử.
 - Hỏi `vậy job java nào lương cao nhất` → câu trả lời tự nhiên, có tên job/công ty/lương;
   không xuất hiện `id=`, `company=`, `category=`, `tags=`, `|` hay URL thô.
+- Hỏi so sánh:
+  - `So sánh Senior Java Backend Engineer và Java Spring Boot Developer` → citations đúng 2 job, so sánh tự nhiên;
+  - `So sánh job Java và job Python` → có job từ cả 2 phía;
+  - `Job Java hay Python lương cao hơn?` → sort lương từng phía;
+  - `Compare React Frontend Engineer vs Frontend TypeScript Developer` → trả lời tiếng Anh, đủ 2 citations.
+- Admin AI settings:
+  - mở `/vi/admin/ai`, kiểm tra kết nối với Ollama thật → thành công, lưu DB;
+  - restart `job-service` → GET vẫn source `db`, chat vẫn chạy bằng config DB;
+  - bấm Khôi phục cấu hình .env → về source `env`, DB `chat_settings` trống, chat vẫn chạy;
+  - nhập key sai/base URL sai → test fail, không lưu, cấu hình cũ vẫn hoạt động;
+  - key không xuất hiện dạng raw trong response/DOM.
 
-## 10. Giới hạn và xử lý sự cố
+## 11. Giới hạn và xử lý sự cố
 
 | Hiện tượng | Nguyên nhân / cách xử lý |
 |---|---|
@@ -372,11 +473,21 @@ unread badge, persistence qua refresh/tab mới, xoá cookie, giới hạn 9 his
 | Lịch sử không mất sau khi tắt browser | Browser bật restore session; xoá cookie `rjp_chat_session` hoặc site data |
 | Mất lịch sử sau khi tắt browser | Hành vi đúng thiết kế (session cookie hết hạn khi tắt hẳn browser) |
 | Trả lời có `[text](/jobs/...)` dạng markdown | UI render thành link locale-aware; citations vẫn có chip riêng |
+| Test AI settings báo `CHAT_SETTINGS_ENC_KEY` chưa cấu hình | Thêm `CHAT_SETTINGS_ENC_KEY=$(openssl rand -base64 32)` vào `infrastructure/.env` rồi restart `job-service`; key local không commit |
+| Test AI settings trả `chat.test_failed` | Kiểm tra Base URL/model/API key, provider có reachable từ container không; xem log `job-service` (không log key) |
+| Model ngoài trả lời khác Ollama | Prompt profile EXTERNAL chặt hơn; kiểm tra provider đã lưu là `openai`/`deepseek`/`gemini`/`custom` |
 
 ### Khác
 
-- Chưa có streaming response; request chờ đủ câu trả lời từ Ollama.
-- Retrieval dựa trên DB + keyword/tag/category/salary, chưa dùng embedding/vector search.
+- Chưa có streaming response; request chờ đủ câu trả lời từ provider.
+- Chưa dùng function calling; retrieval dựa trên DB + keyword/tag/category/salary/comparison intent,
+  chưa dùng embedding/vector search.
+- Model ngoài chưa được test thật với API key trong quá trình phát triển (chỉ test bằng mock HTTP
+  server trong integration test và test Ollama thật qua Admin UI). Cần thử key thật khi có.
+- Gemini dùng endpoint OpenAI-compatible, chưa hỗ trợ native Gemini API.
+- Cấu hình AI trong DB là local cho Admin; đổi Base URL tuỳ ý có rủi ro SSRF nếu public, cần siết khi deploy thật.
+- `CHAT_SETTINGS_ENC_KEY` phải giữ ổn định giữa các lần restart; đổi key sẽ không giải mã được key đã lưu
+  (phải nhập lại API key).
 - Rate limit/retrieval đủ cho 1 instance local; chưa tối ưu cho multi-instance.
 - Sắp hạng lương dùng `salary_max`/`salary_min` với `NULLS LAST`; job có lương "từ X" (max null)
   có thể xếp sau job có max thấp hơn. Chưa dùng biểu thức `COALESCE` trong DB.
