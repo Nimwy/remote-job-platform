@@ -51,6 +51,9 @@ public abstract class AbstractIntegrationTest {
         registry.add("app.internal-token", () -> "test-internal-token");
         registry.add("app.jwt.public-key", AbstractIntegrationTest::publicKeyBase64);
         registry.add("app.jwt.jwks-url", () -> "http://localhost:1/jwks");
+        // base64 của 32 byte cố định cho test mã hoá chat settings.
+        registry.add("app.chat.settings-enc-key",
+                () -> "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=");
     }
 
     static String publicKeyBase64() {

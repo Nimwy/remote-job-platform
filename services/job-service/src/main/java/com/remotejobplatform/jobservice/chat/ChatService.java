@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 
 import com.remotejobplatform.jobservice.chat.ChatPromptBuilder.PromptProfile;
 import com.remotejobplatform.jobservice.chat.ChatProvider.ChatProviderException;
+import com.remotejobplatform.jobservice.chat.ChatSettingsService.ResolvedChatSettings;
 import com.remotejobplatform.jobservice.chat.ChatProvider.Message;
 import com.remotejobplatform.jobservice.chat.JobRetrievalService.JobContext;
 import com.remotejobplatform.jobservice.chat.dto.ChatRequest;
@@ -26,17 +27,20 @@ public class ChatService {
             "(?im)(?:^|\\n)\\s*(?:[-•*]\\s*)?(?:Company|Salary|Location|Type|Skills|Description|Requirements"
                     + "|Công ty|Lương|Địa điểm|Hình thức|Kỹ năng|Mô tả|Yêu cầu)\\s*:");
 
-    private final ChatProvider provider;
+    private final ChatProviderFactory providerFactory;
+    private final ChatSettingsService settingsService;
     private final ChatProperties properties;
     private final JobRetrievalService retrievalService;
     private final KnowledgeService knowledgeService;
     private final ChatPromptBuilder promptBuilder = new ChatPromptBuilder();
 
-    public ChatService(ChatProvider provider,
+    public ChatService(ChatProviderFactory providerFactory,
+                       ChatSettingsService settingsService,
                        ChatProperties properties,
                        JobRetrievalService retrievalService,
                        KnowledgeService knowledgeService) {
-        this.provider = provider;
+        this.providerFactory = providerFactory;
+        this.settingsService = settingsService;
         this.properties = properties;
         this.retrievalService = retrievalService;
         this.knowledgeService = knowledgeService;
@@ -56,7 +60,18 @@ public class ChatService {
         List<Citation> citations = jobs.stream()
                 .map(job -> new Citation(job.id(), job.title(), job.url()))
                 .toList();
-        PromptProfile profile = promptBuilder.profileForProvider(properties.getProvider());
+        ResolvedChatSettings resolved;
+        try {
+            resolved = settingsService.resolve();
+        } catch (RuntimeException ex) {
+            log.warn("Chat settings resolution failed: {}", ex.getMessage());
+            resolved = new ResolvedChatSettings("stub", null);
+        }
+        ChatProviderConfig providerConfig = resolved.config();
+        String activeProvider = providerConfig != null
+                ? providerConfig.provider()
+                : properties.getProvider();
+        PromptProfile profile = promptBuilder.profileForProvider(activeProvider);
         String intentAddon = ChatQueryAnalyzer.isComparison(request.message())
                 ? promptBuilder.comparisonAddon(profile, language)
                 : null;
@@ -67,6 +82,7 @@ public class ChatService {
                 jobs,
                 intentAddon
         );
+        ChatProvider provider = providerFactory.providerFor(providerConfig);
 
         try {
             String rawAnswer = provider.complete(systemPrompt, history);

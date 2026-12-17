@@ -25,6 +25,8 @@ import com.remotejobplatform.jobservice.chat.dto.ChatResponse;
 class ChatServiceTest {
 
     private ChatProvider provider;
+    private ChatProviderFactory providerFactory;
+    private ChatSettingsService settingsService;
     private JobRetrievalService retrieval;
     private KnowledgeService knowledge;
     private ChatProperties properties;
@@ -33,12 +35,19 @@ class ChatServiceTest {
     @BeforeEach
     void setUp() {
         provider = mock(ChatProvider.class);
+        providerFactory = mock(ChatProviderFactory.class);
+        settingsService = mock(ChatSettingsService.class);
         retrieval = mock(JobRetrievalService.class);
         knowledge = mock(KnowledgeService.class);
         properties = new ChatProperties();
         properties.setMaxHistory(9);
         properties.setMaxJobs(5);
-        service = new ChatService(provider, properties, retrieval, knowledge);
+        properties.setProvider("ollama");
+        when(settingsService.resolve()).thenReturn(new ChatSettingsService.ResolvedChatSettings(
+                "env", new ChatProviderConfig("ollama", "http://localhost:11434/v1", "qwen2.5:3b", "ollama", 60000)));
+        when(providerFactory.providerFor(org.mockito.ArgumentMatchers.any(ChatProviderConfig.class)))
+                .thenReturn(provider);
+        service = new ChatService(providerFactory, settingsService, properties, retrieval, knowledge);
         when(knowledge.knowledge()).thenReturn("FAQ knowledge");
     }
 
@@ -77,9 +86,11 @@ class ChatServiceTest {
         when(retrieval.retrieve(anyString(), anyInt())).thenReturn(List.of(job()));
         when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn("answer");
 
-        properties.setProvider("ollama");
+        when(settingsService.resolve()).thenReturn(new ChatSettingsService.ResolvedChatSettings(
+                "db", new ChatProviderConfig("ollama", "http://localhost:11434/v1", "qwen2.5:3b", "", 60000)));
         service.chat(new ChatRequest("hello", "en", List.of()));
-        properties.setProvider("openai");
+        when(settingsService.resolve()).thenReturn(new ChatSettingsService.ResolvedChatSettings(
+                "db", new ChatProviderConfig("openai", "https://api.openai.com/v1", "gpt-4o-mini", "sk-test", 60000)));
         service.chat(new ChatRequest("hello", "en", List.of()));
 
         ArgumentCaptor<String> promptCaptor = ArgumentCaptor.forClass(String.class);
