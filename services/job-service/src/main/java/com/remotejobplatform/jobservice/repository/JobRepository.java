@@ -31,6 +31,9 @@ public interface JobRepository extends JpaRepository<Job, Long>, JpaSpecificatio
     @Query("select j.slug from Job j")
     List<String> findAllSlugs();
 
+    @Query("select distinct j.location from Job j where j.location is not null and trim(j.location) <> ''")
+    List<String> findDistinctLocations();
+
     long countByHrProfileHrUserIdAndStatus(Long hrUserId, JobStatus status);
 
     @Query("""

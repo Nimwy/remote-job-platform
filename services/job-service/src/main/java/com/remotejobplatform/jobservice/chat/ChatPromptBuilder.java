@@ -140,6 +140,48 @@ public class ChatPromptBuilder {
                 """.formatted(languageName, languageName);
     }
 
+    public String comparisonAddon(PromptProfile profile, String language) {
+        boolean english = "en".equals(language);
+        if (profile == PromptProfile.LOCAL) {
+            if (english) {
+                return """
+                        Comparison rules:
+                        - Compare only the jobs present in JOBS; use the first jobs listed.
+                        - Give a short natural comparison covering salary, location, type and key skills/requirements.
+                        - Mention similarities/differences and trade-offs; suggest only based on the user's criteria.
+                        - If one requested job is missing from JOBS, say it was not found; never invent it.
+                        - Use at most 3 short bullets or 2 short paragraphs; no table, no URL.
+                        """.trim();
+            }
+            return """
+                    Quy tắc so sánh:
+                    - Chỉ so sánh các job có trong JOBS; dùng các job được liệt kê đầu tiên.
+                    - So sánh ngắn gọn, tự nhiên về lương, địa điểm, hình thức, kỹ năng/yêu cầu chính.
+                    - Nêu điểm giống/khác và trade-off; chỉ gợi ý dựa trên tiêu chí người dùng nêu.
+                    - Nếu thiếu một job được hỏi trong JOBS thì nói không tìm thấy; không bịa.
+                    - Tối đa 3 bullet ngắn hoặc 2 đoạn ngắn; không dùng bảng, không chèn URL.
+                    """.trim();
+        }
+        if (english) {
+            return """
+                    Comparison rules (strict):
+                    - Compare only jobs present in JOBS; never introduce jobs not listed there.
+                    - Address the criteria relevant to the question: salary, location, job type, key skills and experience requirements.
+                    - State concrete similarities and differences with values from JOBS, explain the trade-offs, and recommend only according to the user's stated priorities (do not invent preferences).
+                    - If one of the jobs the user wants to compare is missing from JOBS, explicitly say it was not found; do not assume or invent its details.
+                    - Keep the comparison concise: 2-3 short paragraphs or up to 3 bullets; no tables, headings, code blocks or URLs.
+                    """.trim();
+        }
+        return """
+                Quy tắc so sánh (chặt chẽ):
+                - Chỉ so sánh các job có trong JOBS; không đưa job không có trong danh sách.
+                - Nêu rõ các tiêu chí liên quan: lương, địa điểm, hình thức, kỹ năng và yêu cầu kinh nghiệm.
+                - Chỉ ra điểm giống/khác bằng số liệu/giá trị lấy từ JOBS, giải thích trade-off và chỉ gợi ý theo ưu tiên người dùng nêu (không tự bịa sở thích).
+                - Nếu thiếu một job người dùng muốn so sánh trong JOBS thì nói rõ không tìm thấy; không suy đoán hay bịa thông tin.
+                - Trả lời ngắn gọn: 2-3 đoạn ngắn hoặc tối đa 3 bullet; không dùng bảng, heading, code block hay URL.
+                """.trim();
+    }
+
     String formatJobs(List<JobContext> jobs, String language) {
         if (jobs.isEmpty()) {
             return "(No matching public jobs found)";

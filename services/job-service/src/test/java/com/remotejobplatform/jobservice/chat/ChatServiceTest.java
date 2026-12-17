@@ -92,6 +92,42 @@ class ChatServiceTest {
     }
 
     @Test
+    void addsComparisonRulesForComparisonQuestions() {
+        when(retrieval.retrieve(anyString(), anyInt())).thenReturn(List.of(job()));
+        when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn("answer");
+
+        service.chat(new ChatRequest("So sánh Java và Python", "vi", List.of()));
+
+        ArgumentCaptor<String> promptCaptor = ArgumentCaptor.forClass(String.class);
+        verify(provider).complete(promptCaptor.capture(), org.mockito.ArgumentMatchers.anyList());
+        assertThat(promptCaptor.getValue()).contains("Quy tắc so sánh", "không dùng bảng");
+    }
+
+    @Test
+    void doesNotAddComparisonRulesForNormalQuestions() {
+        when(retrieval.retrieve(anyString(), anyInt())).thenReturn(List.of(job()));
+        when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn("answer");
+
+        service.chat(new ChatRequest("Tìm việc Java remote", "vi", List.of()));
+
+        ArgumentCaptor<String> promptCaptor = ArgumentCaptor.forClass(String.class);
+        verify(provider).complete(promptCaptor.capture(), org.mockito.ArgumentMatchers.anyList());
+        assertThat(promptCaptor.getValue()).doesNotContain("Quy tắc so sánh", "Comparison rules");
+    }
+
+    @Test
+    void addsEnglishComparisonRulesForEnglishQuestions() {
+        when(retrieval.retrieve(anyString(), anyInt())).thenReturn(List.of(job()));
+        when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn("answer");
+
+        service.chat(new ChatRequest("Compare Java and Python jobs", "en", List.of()));
+
+        ArgumentCaptor<String> promptCaptor = ArgumentCaptor.forClass(String.class);
+        verify(provider).complete(promptCaptor.capture(), org.mockito.ArgumentMatchers.anyList());
+        assertThat(promptCaptor.getValue()).contains("Comparison rules", "trade-offs");
+    }
+
+    @Test
     void sanitizesPromptLeakAnswerWithConciseFallback() {
         when(retrieval.retrieve(anyString(), anyInt())).thenReturn(List.of(job()));
         when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn(
@@ -161,6 +197,19 @@ class ChatServiceTest {
                 .doesNotContain("Company:", "Salary:", "Location:", "Type:")
                 .contains("Test Job at Test Corp", "1000 - 2000 USD");
         assertThat(response.degraded()).isFalse();
+    }
+
+    @Test
+    void sanitizesBulletFieldLabelDump() {
+        when(retrieval.retrieve(anyString(), anyInt())).thenReturn(List.of(job()));
+        when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn(
+                "1. **Test Job**\n   - Công ty: Test Corp\n   - Lương: 1000 - 2000 USD\n   - Địa điểm: Remote");
+
+        ChatResponse response = service.chat(new ChatRequest("So sánh job Frontend ở Hà Nội", "vi", List.of()));
+
+        assertThat(response.answer())
+                .doesNotContain("Công ty:", "Lương:", "Địa điểm:")
+                .contains("Test Job", "Test Corp", "1000 - 2000 USD");
     }
 
     @Test

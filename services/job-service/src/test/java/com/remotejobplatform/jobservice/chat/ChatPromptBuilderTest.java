@@ -70,6 +70,21 @@ class ChatPromptBuilderTest {
     }
 
     @Test
+    void comparisonAddonIsLocalizedPerProfile() {
+        String localVi = builder.comparisonAddon(PromptProfile.LOCAL, "vi");
+        String externalVi = builder.comparisonAddon(PromptProfile.EXTERNAL, "vi");
+        String localEn = builder.comparisonAddon(PromptProfile.LOCAL, "en");
+        String externalEn = builder.comparisonAddon(PromptProfile.EXTERNAL, "en");
+
+        assertThat(localVi).contains("Quy tắc so sánh", "không bịa", "không dùng bảng");
+        assertThat(externalVi).contains("Quy tắc so sánh (chặt chẽ)", "trade-off", "không suy đoán");
+        assertThat(localEn).contains("Comparison rules", "never invent", "no table");
+        assertThat(externalEn).contains("Comparison rules (strict)", "trade-offs",
+                "do not assume or invent");
+        assertThat(externalEn.length()).isGreaterThan(localEn.length());
+    }
+
+    @Test
     void localizesJobContextAndHandlesEmptyJobs() {
         String vi = builder.build(PromptProfile.LOCAL, "vi", "FAQ", List.of(job()), null);
         String en = builder.build(PromptProfile.EXTERNAL, "en", "FAQ", List.of(job()), null);

@@ -23,7 +23,7 @@ public class ChatService {
 
     private static final Logger log = LoggerFactory.getLogger(ChatService.class);
     private static final Pattern CONTEXT_LABEL_PATTERN = Pattern.compile(
-            "(?im)(?:^|\\n)\\s*(?:Company|Salary|Location|Type|Skills|Description|Requirements"
+            "(?im)(?:^|\\n)\\s*(?:[-•*]\\s*)?(?:Company|Salary|Location|Type|Skills|Description|Requirements"
                     + "|Công ty|Lương|Địa điểm|Hình thức|Kỹ năng|Mô tả|Yêu cầu)\\s*:");
 
     private final ChatProvider provider;
@@ -57,12 +57,15 @@ public class ChatService {
                 .map(job -> new Citation(job.id(), job.title(), job.url()))
                 .toList();
         PromptProfile profile = promptBuilder.profileForProvider(properties.getProvider());
+        String intentAddon = ChatQueryAnalyzer.isComparison(request.message())
+                ? promptBuilder.comparisonAddon(profile, language)
+                : null;
         String systemPrompt = promptBuilder.build(
                 profile,
                 language,
                 knowledgeService.knowledge(),
                 jobs,
-                null
+                intentAddon
         );
 
         try {

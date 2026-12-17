@@ -93,6 +93,65 @@ class ChatRetrievalIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void comparisonByNameReturnsBothExactJobsInMentionOrder() {
+        insertTestJob("backend", "senior-java-backend-engineer", "Senior Java Backend Engineer",
+                "Ho Chi Minh", "2500", "4000", 5, "java");
+        insertTestJob("backend", "java-spring-boot-developer", "Java Spring Boot Developer",
+                "Remote", "1800", "2800", 1, "java");
+        insertTestJob("backend", "java-newest-filler", "Java Newest Filler",
+                "Remote", "1000", "1500", 0, "java");
+
+        List<JobContext> jobs = retrievalService.retrieve(
+                "So sánh Senior Java Backend Engineer và Java Spring Boot Developer", 5);
+
+        assertThat(jobs).extracting(JobContext::slug)
+                .containsExactly("senior-java-backend-engineer", "java-spring-boot-developer");
+    }
+
+    @Test
+    void comparisonSplitsSidesAndReturnsJobsFromEachSide() {
+        long pythonTag = ensureTag("Python", "python");
+        insertTestJob("backend", "python-developer", "Python Developer",
+                "Remote", "2200", "3000", 10);
+        attachTag("python-developer", pythonTag);
+
+        List<JobContext> jobs = retrievalService.retrieve("So sánh job Java và job Python", 4);
+
+        assertThat(jobs).extracting(JobContext::slug)
+                .containsExactly("java-developer", "python-developer");
+    }
+
+    @Test
+    void comparisonSalaryHigherUsesTopJobPerSide() {
+        long javaTagId = jdbcTemplate.queryForObject(
+                "SELECT id FROM tags WHERE slug = 'java'", Long.class);
+        insertTestJob("backend", "java-low-salary", "Java Low Salary",
+                "Remote", "800", "1200", 3, "java");
+        insertTestJob("backend", "java-high-salary", "Java High Salary",
+                "Remote", "5000", "7000", 2, "java");
+        long pythonTag = ensureTag("Python", "python");
+        insertTestJob("backend", "python-top", "Python Top",
+                "Remote", "3000", "4000", 1);
+        attachTag("python-top", pythonTag);
+        assertThat(javaTagId).isNotNull();
+
+        List<JobContext> jobs = retrievalService.retrieve("Job Java hay Python lương cao hơn?", 2);
+
+        assertThat(jobs).extracting(JobContext::slug)
+                .containsExactly("java-high-salary", "python-top");
+    }
+
+    @Test
+    void filtersByLocationMatchingVietnameseAccents() {
+        insertTestJob("frontend", "frontend-hanoi", "Frontend Hanoi Job",
+                "Ha Noi", "1200", "1800", 2, "react");
+
+        List<JobContext> jobs = retrievalService.retrieve("Tìm job Frontend ở Hà Nội", 5);
+
+        assertThat(jobs).extracting(JobContext::slug).containsExactly("frontend-hanoi");
+    }
+
+    @Test
     void retrievingDoesNotIncrementViews() {
         Integer before = jdbcTemplate.queryForObject(
                 "SELECT views FROM jobs WHERE slug = 'java-developer'", Integer.class);
@@ -102,6 +161,43 @@ class ChatRetrievalIntegrationTest extends AbstractIntegrationTest {
         Integer after = jdbcTemplate.queryForObject(
                 "SELECT views FROM jobs WHERE slug = 'java-developer'", Integer.class);
         assertThat(after).isEqualTo(before);
+    }
+
+    private long ensureTag(String name, String slug) {
+        return jdbcTemplate.queryForObject("""
+                INSERT INTO tags (name, slug, is_active) VALUES (?, ?, true)
+                ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name
+                RETURNING id
+                """, Long.class, name, slug);
+    }
+
+    private void attachTag(String jobSlug, long tagId) {
+        Long jobId = jdbcTemplate.queryForObject(
+                "SELECT id FROM jobs WHERE slug = ?", Long.class, jobSlug);
+        jdbcTemplate.update("INSERT INTO job_tags (job_id, tag_id) VALUES (?, ?)", jobId, tagId);
+    }
+
+    private void insertTestJob(String categorySlug, String slug, String title, String location,
+                               String salaryMin, String salaryMax, int createdHoursAgo,
+                               String... tagSlugs) {
+        Long categoryId = jdbcTemplate.queryForObject(
+                "SELECT id FROM categories WHERE slug = ?", Long.class, categorySlug);
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC).minusHours(createdHoursAgo);
+        Long jobId = jdbcTemplate.queryForObject("""
+                INSERT INTO jobs (hr_user_id, category_id, title, slug, job_type, location, timezone,
+                                  salary_min, salary_max, currency, description, requirements, status,
+                                  views, expires_at, created_at, updated_at)
+                VALUES (1001, ?, ?, ?, 'fulltime', ?, 'UTC+7', ?, ?, 'USD',
+                        'Build systems', 'Relevant experience', 'approved',
+                        0, NULL, ?, ?)
+                RETURNING id
+                """, Long.class, categoryId, title, slug, location,
+                new BigDecimal(salaryMin), new BigDecimal(salaryMax), now, now);
+        for (String tagSlug : tagSlugs) {
+            Long tagId = jdbcTemplate.queryForObject(
+                    "SELECT id FROM tags WHERE slug = ?", Long.class, tagSlug);
+            jdbcTemplate.update("INSERT INTO job_tags (job_id, tag_id) VALUES (?, ?)", jobId, tagId);
+        }
     }
 
     private void insertJavaJob(Long categoryId, Long javaTagId, String slug, String title,

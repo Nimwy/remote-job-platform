@@ -4,8 +4,12 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -47,10 +51,23 @@ public class JobRetrievalService {
             "tren", "duoi", "cua", "voi", "mot", "nhung", "nay", "do", "la",
             "gi", "nhu", "the", "o", "tai", "va", "toi", "ban", "giup", "duoc",
             "bao", "nhieu", "tuyen", "dung", "ung", "vien", "dia", "diem", "gio",
-            "ngay", "moi", "thu", "nhập", "nhap", "trả", "tra"));
+            "ngay", "moi", "thu", "nhập", "nhap", "trả", "tra",
+            "so", "sanh", "giua", "khac", "giong", "cai", "tot", "hon", "nen", "chon",
+            "kem", "compare", "comparing", "comparison", "vs", "versus", "difference",
+            "differences", "than", "better", "between", "higher", "lower"));
 
     private static final Pattern SALARY_PATTERN = Pattern.compile(
             "(?i)(?:salary|lương|luong|from|từ|tu|above|trên|tren|over|min(?:imum)?)\\D{0,12}(\\d{1,7})");
+
+    private static final Set<String> GENERIC_LOCATIONS = Set.of(
+            "remote", "vietnam", "toan cau", "global", "anywhere", "asia", "apac");
+
+    private static final Map<String, String> LOCATION_ALIASES = Map.of(
+            "hanoi", "hanoi",
+            "hcm", "hochiminh",
+            "tphcm", "hochiminh",
+            "saigon", "hochiminh",
+            "danang", "danang");
 
     private final JobRepository jobRepository;
     private final CategoryRepository categoryRepository;
@@ -66,83 +83,274 @@ public class JobRetrievalService {
 
     @Transactional(readOnly = true)
     public List<JobContext> retrieve(String message, int maxJobs) {
-        String lower = message == null ? "" : message.toLowerCase(Locale.ROOT);
+        if (message == null || message.isBlank()) {
+            return List.of();
+        }
+        int size = Math.max(1, Math.min(maxJobs, 10));
+        String rawLower = message.toLowerCase(Locale.ROOT);
+        String normalized = ChatQueryAnalyzer.normalizeKey(message);
+
+        boolean highestSalary = asksHighestSalary(rawLower) || asksHighestSalary(normalized);
+        boolean lowestSalary = !highestSalary
+                && (asksLowestSalary(rawLower) || asksLowestSalary(normalized));
+        BigDecimal salaryMin = parseSalary(rawLower);
+        if (salaryMin == null) {
+            salaryMin = parseSalary(normalized);
+        }
+        RetrievalFilters filters = new RetrievalFilters(
+                detectLocation(normalized),
+                detectJobType(rawLower, normalized),
+                salaryMin,
+                highestSalary,
+                lowestSalary
+        );
+        Sort sort = sortFor(filters);
+
+        List<Job> explicitMatches = findExplicitlyMentionedJobs(normalized);
+        LinkedHashMap<Long, Job> selected = new LinkedHashMap<>();
+        for (Job job : explicitMatches) {
+            if (selected.size() >= size) {
+                break;
+            }
+            selected.put(job.getId(), job);
+        }
+
+        boolean comparison = ChatQueryAnalyzer.isComparison(message);
+        if (comparison && explicitMatches.size() >= 2) {
+            return selected.values().stream().map(this::toContext).toList();
+        }
+
+        if (comparison) {
+            List<String> sides = ChatQueryAnalyzer.comparisonSides(message);
+            if (sides.size() >= 2) {
+                int perSide = Math.max(1, (size - selected.size()) / sides.size());
+                for (String side : sides) {
+                    if (selected.size() >= size) {
+                        break;
+                    }
+                    int limit = Math.min(perSide, size - selected.size());
+                    for (Job job : queryJobs(side, filters, limit, sort)) {
+                        if (selected.size() >= size) {
+                            break;
+                        }
+                        selected.putIfAbsent(job.getId(), job);
+                    }
+                }
+            }
+        }
+
+        if (selected.size() < size) {
+            int remaining = size - selected.size();
+            for (Job job : queryJobs(normalized, filters, remaining, sort)) {
+                if (selected.size() >= size) {
+                    break;
+                }
+                selected.putIfAbsent(job.getId(), job);
+            }
+        }
+
+        return selected.values().stream().map(this::toContext).toList();
+    }
+
+    private Sort sortFor(RetrievalFilters filters) {
+        if (filters.highestSalary()) {
+            return Sort.by(
+                    Sort.Order.desc("salaryMax").nullsLast(),
+                    Sort.Order.desc("salaryMin").nullsLast(),
+                    Sort.Order.desc("id")
+            );
+        }
+        if (filters.lowestSalary()) {
+            return Sort.by(
+                    Sort.Order.asc("salaryMin").nullsLast(),
+                    Sort.Order.asc("salaryMax").nullsLast(),
+                    Sort.Order.desc("id")
+            );
+        }
+        return Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"));
+    }
+
+    private List<Job> queryJobs(String queryText, RetrievalFilters filters, int limit, Sort sort) {
+        int size = Math.max(1, limit);
+        String key = ChatQueryAnalyzer.normalizeKey(queryText);
         List<Specification<Job>> specs = new ArrayList<>();
         specs.add(JobSpecifications.publiclyVisible(Instant.now()));
-
         List<String> matchedTerms = new ArrayList<>();
+
         List<Category> categories = categoryRepository.findAllByActiveTrueOrderBySortOrderAscIdAsc();
         for (Category category : categories) {
-            if (containsTerm(lower, category.getName()) || containsTerm(lower, category.getSlug())) {
+            if (matchesTerm(key, category.getName()) || matchesTerm(key, category.getSlug())) {
                 specs.add(JobSpecifications.categorySlug(category.getSlug()));
-                matchedTerms.add(category.getName().toLowerCase(Locale.ROOT));
-                matchedTerms.add(category.getSlug().toLowerCase(Locale.ROOT));
+                matchedTerms.add(ChatQueryAnalyzer.normalizeKey(category.getName()));
+                matchedTerms.add(ChatQueryAnalyzer.normalizeKey(category.getSlug()));
                 break;
             }
         }
 
         List<Tag> tags = tagRepository.findAllByActiveTrueOrderByNameAscIdAsc();
         List<Tag> matchedTags = tags.stream()
-                .filter(tag -> containsTerm(lower, tag.getName()) || containsTerm(lower, tag.getSlug()))
+                .filter(tag -> matchesTerm(key, tag.getName()) || matchesTerm(key, tag.getSlug()))
                 .toList();
         List<String> tagSlugs = matchedTags.stream().map(Tag::getSlug).distinct().toList();
         if (!tagSlugs.isEmpty()) {
             specs.add(JobSpecifications.tagSlugs(tagSlugs));
             matchedTags.forEach(tag -> {
-                matchedTerms.add(tag.getName().toLowerCase(Locale.ROOT));
-                matchedTerms.add(tag.getSlug().toLowerCase(Locale.ROOT));
+                matchedTerms.add(ChatQueryAnalyzer.normalizeKey(tag.getName()));
+                matchedTerms.add(ChatQueryAnalyzer.normalizeKey(tag.getSlug()));
             });
         }
 
         // Khi đã khớp tag/category thì không lọc thêm bằng từ khoá tự do,
         // tránh các từ đệm trong câu hỏi làm rỗng kết quả.
         if (matchedTerms.isEmpty()) {
-            List<String> keywords = keywords(lower, matchedTerms);
+            List<String> keywords = keywords(key, matchedTerms, filters.location());
             if (!keywords.isEmpty()) {
                 specs.add(JobSpecifications.keywordAny(keywords));
             }
         }
 
-        String jobType = detectJobType(lower);
-        if (jobType != null) {
-            specs.add(JobSpecifications.jobType(jobType));
+        if (filters.jobType() != null) {
+            specs.add(JobSpecifications.jobType(filters.jobType()));
         }
-
-        BigDecimal salaryMin = parseSalary(lower);
-        if (salaryMin != null) {
-            specs.add(JobSpecifications.salaryMin(salaryMin));
+        if (filters.salaryMin() != null) {
+            specs.add(JobSpecifications.salaryMin(filters.salaryMin()));
         }
-
-        boolean highestSalary = asksHighestSalary(lower);
-        boolean lowestSalary = !highestSalary && asksLowestSalary(lower);
-        if (highestSalary || lowestSalary) {
+        if (filters.location() != null) {
+            specs.add(JobSpecifications.locationContains(filters.location()));
+        }
+        if (filters.highestSalary() || filters.lowestSalary()) {
             specs.add(JobSpecifications.hasSalary());
         }
 
-        Sort sort;
-        if (highestSalary) {
-            sort = Sort.by(
-                    Sort.Order.desc("salaryMax").nullsLast(),
-                    Sort.Order.desc("salaryMin").nullsLast(),
-                    Sort.Order.desc("id")
-            );
-        } else if (lowestSalary) {
-            sort = Sort.by(
-                    Sort.Order.asc("salaryMin").nullsLast(),
-                    Sort.Order.asc("salaryMax").nullsLast(),
-                    Sort.Order.desc("id")
-            );
-        } else {
-            sort = Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"));
+        Pageable pageable = PageRequest.of(0, size, sort);
+        return jobRepository.findAll(Specification.allOf(specs), pageable).getContent();
+    }
+
+    private List<Job> findExplicitlyMentionedJobs(String normalizedMessage) {
+        if (normalizedMessage.isBlank() || normalizedMessage.length() < 4) {
+            return List.of();
+        }
+        String padded = " " + normalizedMessage + " ";
+        List<Job> publicJobs = jobRepository.findAll(
+                JobSpecifications.publiclyVisible(Instant.now()),
+                PageRequest.of(0, 200, Sort.by(Sort.Order.desc("id")))
+        ).getContent();
+
+        List<ExplicitCandidate> candidates = new ArrayList<>();
+        for (Job job : publicJobs) {
+            addCandidate(candidates, job, job.getTitle(), padded);
+            if (job.getSlug() != null) {
+                addCandidate(candidates, job, job.getSlug().replace('-', ' '), padded);
+            }
+            if (job.getHrProfile() != null) {
+                addCandidate(candidates, job, job.getHrProfile().getCompanyName(), padded);
+            }
+        }
+        if (candidates.isEmpty()) {
+            return List.of();
         }
 
-        int size = Math.max(1, Math.min(maxJobs, 10));
-        Pageable pageable = PageRequest.of(0, size, sort);
+        // Ưu tiên phrase dài trước để title ngắn không match nhầm bên trong title dài.
+        candidates.sort(Comparator.comparingInt(ExplicitCandidate::length).reversed()
+                .thenComparingInt(ExplicitCandidate::position)
+                .thenComparing(candidate -> candidate.job().getId()));
+        List<ExplicitCandidate> accepted = new ArrayList<>();
+        for (ExplicitCandidate candidate : candidates) {
+            int start = candidate.position();
+            int end = start + candidate.length();
+            boolean overlaps = accepted.stream()
+                    .anyMatch(existing -> start < existing.position() + existing.length()
+                            && end > existing.position());
+            if (!overlaps) {
+                accepted.add(candidate);
+            }
+        }
+        accepted.sort(Comparator.comparingInt(ExplicitCandidate::position)
+                .thenComparing(candidate -> candidate.job().getId()));
+        List<Job> result = new ArrayList<>();
+        Set<Long> seen = new HashSet<>();
+        for (ExplicitCandidate candidate : accepted) {
+            if (seen.add(candidate.job().getId())) {
+                result.add(candidate.job());
+            }
+        }
+        return result;
+    }
 
-        return jobRepository.findAll(Specification.allOf(specs), pageable)
-                .getContent()
-                .stream()
-                .map(this::toContext)
+    private void addCandidate(List<ExplicitCandidate> candidates, Job job, String text, String paddedMessage) {
+        if (text == null || text.isBlank()) {
+            return;
+        }
+        String key = ChatQueryAnalyzer.normalizeKey(text);
+        if (key.length() < 4) {
+            return;
+        }
+        int index = paddedMessage.indexOf(" " + key + " ");
+        if (index >= 0) {
+            candidates.add(new ExplicitCandidate(job, index + 1, key.length()));
+        }
+    }
+
+    private record ExplicitCandidate(Job job, int position, int length) {
+    }
+
+    private String detectLocation(String normalizedMessage) {
+        if (normalizedMessage.isBlank()) {
+            return null;
+        }
+        String best = null;
+        int bestLength = 0;
+        for (String location : jobRepository.findDistinctLocations()) {
+            if (location == null || location.isBlank()) {
+                continue;
+            }
+            String key = ChatQueryAnalyzer.normalizeKey(location);
+            if (key.length() < 3 || GENERIC_LOCATIONS.contains(key)) {
+                continue;
+            }
+            if (matchesLocation(normalizedMessage, key) && key.length() > bestLength) {
+                best = location;
+                bestLength = key.length();
+            }
+        }
+        return best;
+    }
+
+    private boolean matchesLocation(String normalizedMessage, String locationKey) {
+        if (ChatQueryAnalyzer.containsPhrase(normalizedMessage, locationKey)) {
+            return true;
+        }
+        String compactLocation = locationKey.replace(" ", "");
+        String compactMessage = normalizedMessage.replace(" ", "");
+        for (Map.Entry<String, String> alias : LOCATION_ALIASES.entrySet()) {
+            if (compactMessage.contains(alias.getKey())
+                    && compactLocation.equals(alias.getValue())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean matchesTerm(String key, String term) {
+        String termKey = ChatQueryAnalyzer.normalizeKey(term);
+        if (termKey.isBlank() || termKey.length() < 2) {
+            return false;
+        }
+        return ChatQueryAnalyzer.containsPhrase(key, termKey);
+    }
+
+    private List<String> keywords(String normalizedKey, List<String> matchedTerms, String location) {
+        Set<String> excluded = new HashSet<>(matchedTerms);
+        if (location != null && !location.isBlank()) {
+            excluded.addAll(Arrays.asList(ChatQueryAnalyzer.normalizeKey(location).split("\\s+")));
+        }
+        return Arrays.stream(normalizedKey.split("\\s+"))
+                .filter(token -> token.length() >= 2)
+                .filter(token -> token.chars().anyMatch(Character::isLetter))
+                .filter(token -> !STOPWORDS.contains(token))
+                .filter(token -> !excluded.contains(token))
+                .distinct()
+                .limit(8)
                 .toList();
     }
 
@@ -171,35 +379,20 @@ public class JobRetrievalService {
         );
     }
 
-    private List<String> keywords(String lower, List<String> matchedTerms) {
-        return Arrays.stream(lower.split("[^\\p{L}\\p{N}]+"))
-                .filter(token -> token.length() >= 2)
-                .filter(token -> token.chars().anyMatch(Character::isLetter))
-                .filter(token -> !STOPWORDS.contains(token))
-                .filter(token -> !matchedTerms.contains(token))
-                .distinct()
-                .limit(8)
-                .toList();
-    }
-
-    private boolean containsTerm(String lower, String term) {
-        if (term == null || term.isBlank() || term.length() < 2) {
-            return false;
-        }
-        return lower.contains(term.toLowerCase(Locale.ROOT));
-    }
-
-    private String detectJobType(String lower) {
-        if (lower.contains("full-time") || lower.contains("fulltime") || lower.contains("toàn thời gian")) {
+    private String detectJobType(String rawLower, String normalized) {
+        if (containsAny(rawLower, "full-time", "fulltime", "toàn thời gian")
+                || containsAny(normalized, "full time", "fulltime", "toan thoi gian")) {
             return "fulltime";
         }
-        if (lower.contains("part-time") || lower.contains("parttime") || lower.contains("bán thời gian")) {
+        if (containsAny(rawLower, "part-time", "parttime", "bán thời gian")
+                || containsAny(normalized, "part time", "parttime", "ban thoi gian")) {
             return "parttime";
         }
-        if (lower.contains("freelance")) {
+        if (containsAny(rawLower, "freelance")) {
             return "freelance";
         }
-        if (lower.contains("contract") || lower.contains("hợp đồng")) {
+        if (containsAny(rawLower, "contract", "hợp đồng")
+                || containsAny(normalized, "contract", "hop dong")) {
             return "contract";
         }
         return null;
@@ -211,8 +404,10 @@ public class JobRetrievalService {
         }
         return containsAny(lower,
                 "cao nhất", "cao nhat", "lớn nhất", "lon nhat",
+                "cao hơn", "cao hon", "lớn hơn", "lon hon",
                 "highest", "maximum", "max salary", "top salary", "top paying", "top-paying",
-                "best paying", "best-paid", "highest-paid", "highest pay");
+                "best paying", "best-paid", "highest-paid", "highest pay",
+                "higher", "better pay", "more pay");
     }
 
     private boolean asksLowestSalary(String lower) {
@@ -221,11 +416,12 @@ public class JobRetrievalService {
         }
         return containsAny(lower,
                 "thấp nhất", "thap nhat", "nhỏ nhất", "nho nhat",
-                "lowest", "minimum", "min salary");
+                "thấp hơn", "thap hon", "nhỏ hơn", "nho hon",
+                "lowest", "minimum", "min salary", "lower", "lower pay", "less pay");
     }
 
     private boolean hasSalaryContext(String lower) {
-        return containsAny(lower, "lương", "luong", "salary", "pay", "thu nhập", "thu nhap", "trả");
+        return containsAny(lower, "lương", "luong", "salary", "pay", "thu nhập", "thu nhap", "trả", "tra");
     }
 
     private boolean containsAny(String lower, String... phrases) {
@@ -256,6 +452,15 @@ public class JobRetrievalService {
         }
         String cleaned = value.replaceAll("\\s+", " ").trim();
         return cleaned.length() <= max ? cleaned : cleaned.substring(0, max) + "...";
+    }
+
+    private record RetrievalFilters(
+            String location,
+            String jobType,
+            BigDecimal salaryMin,
+            boolean highestSalary,
+            boolean lowestSalary
+    ) {
     }
 
     public record JobContext(
