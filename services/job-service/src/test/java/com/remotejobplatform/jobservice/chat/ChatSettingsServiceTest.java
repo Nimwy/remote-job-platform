@@ -63,6 +63,7 @@ class ChatSettingsServiceTest {
         assertThat(resolved.config()).isNotNull();
         assertThat(resolved.config().provider()).isEqualTo("openai");
         assertThat(resolved.config().apiKey()).isEqualTo("sk-env-secret-1234");
+        assertThat(resolved.config().toolCallingEnabled()).isTrue();
 
         ChatSettingsResponse response = service.getForAdmin();
         assertThat(response.source()).isEqualTo("env");
@@ -89,12 +90,38 @@ class ChatSettingsServiceTest {
         assertThat(resolved.config()).isNotNull();
         assertThat(resolved.config().provider()).isEqualTo("deepseek");
         assertThat(resolved.config().apiKey()).isEqualTo("sk-db-secret-9876");
+        assertThat(resolved.config().toolCallingEnabled()).isTrue();
 
         ChatSettingsResponse response = service.getForAdmin();
         assertThat(response.source()).isEqualTo("db");
         assertThat(response.enabled()).isTrue();
         assertThat(response.apiKeyConfigured()).isTrue();
         assertThat(response.apiKeyMasked()).endsWith("9876").doesNotContain("sk-db-secret");
+    }
+
+    @Test
+    void resolvesToolCallingFlagFromEnvAndDb() {
+        properties.setEnabled(true);
+        properties.setToolCallingEnabled(false);
+        when(repository.findById(ChatSettingsService.SETTINGS_ID)).thenReturn(Optional.empty());
+
+        assertThat(service.resolve().config().toolCallingEnabled()).isFalse();
+        assertThat(service.getForAdmin().toolCallingEnabled()).isFalse();
+
+        properties.setToolCallingEnabled(true);
+        ChatSettingsEntity entity = new ChatSettingsEntity();
+        entity.setId(ChatSettingsService.SETTINGS_ID);
+        entity.setProvider("openai");
+        entity.setBaseUrl("https://api.openai.com/v1");
+        entity.setModel("gpt-4o-mini");
+        entity.setApiKeyEncrypted("encrypted-key");
+        entity.setEnabled(true);
+        entity.setToolCallingEnabled(false);
+        when(repository.findById(ChatSettingsService.SETTINGS_ID)).thenReturn(Optional.of(entity));
+        when(crypto.decrypt("encrypted-key")).thenReturn("sk-db-secret-9876");
+
+        assertThat(service.resolve().config().toolCallingEnabled()).isFalse();
+        assertThat(service.getForAdmin().toolCallingEnabled()).isFalse();
     }
 
     @Test

@@ -7,6 +7,7 @@ type SettingsPayload = {
   base_url: string;
   model: string;
   enabled: boolean;
+  tool_calling_enabled: boolean;
   api_key_configured: boolean;
   api_key_masked: string | null;
   source: string;
@@ -18,6 +19,7 @@ const ENV_SETTINGS: SettingsPayload = {
   base_url: "http://172.25.240.1:11434/v1",
   model: "qwen2.5:3b",
   enabled: true,
+  tool_calling_enabled: true,
   api_key_configured: true,
   api_key_masked: "••••lama",
   source: "env",
@@ -55,12 +57,19 @@ test.describe("Admin AI settings", () => {
         return;
       }
       if (method === "PUT") {
-        const payload = body as { provider: string; base_url: string; model: string; enabled?: boolean };
+        const payload = body as {
+          provider: string;
+          base_url: string;
+          model: string;
+          enabled?: boolean;
+          tool_calling_enabled?: boolean;
+        };
         current = {
           provider: payload.provider,
           base_url: payload.base_url,
           model: payload.model,
           enabled: payload.enabled ?? true,
+          tool_calling_enabled: payload.tool_calling_enabled ?? true,
           api_key_configured: true,
           api_key_masked: "••••1234",
           source: "db",
@@ -96,6 +105,7 @@ test.describe("Admin AI settings", () => {
     await page.getByRole("button", { name: "OpenAI", exact: true }).click();
     await expect(page.locator("#ai-base-url")).toHaveValue("https://api.openai.com/v1");
     await expect(page.locator("#ai-model")).toHaveValue("gpt-4o-mini");
+    await expect(page.locator("#ai-tool-calling")).toBeChecked();
     await expect(page.getByText("Cần nhập API key cho provider này trước khi kiểm tra kết nối.")).toBeVisible();
     await expect(testButton).toBeDisabled();
 
@@ -127,6 +137,7 @@ test.describe("Admin AI settings", () => {
       model: "gpt-4o-mini",
       api_key: "sk-test-ui-1234",
       enabled: true,
+      tool_calling_enabled: true,
     });
   });
 

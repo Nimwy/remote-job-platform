@@ -17,6 +17,8 @@ public class ChatProperties {
     private int maxJobs = 5;
     private int rateLimit = 20;
     private int rateWindowSeconds = 300;
+    private boolean toolCallingEnabled = true;
+    private int toolMaxRounds = 2;
 
     public boolean isEnabled() {
         return enabled;
@@ -96,5 +98,21 @@ public class ChatProperties {
 
     public void setRateWindowSeconds(int rateWindowSeconds) {
         this.rateWindowSeconds = rateWindowSeconds;
+    }
+
+    public boolean isToolCallingEnabled() {
+        return toolCallingEnabled;
+    }
+
+    public void setToolCallingEnabled(boolean toolCallingEnabled) {
+        this.toolCallingEnabled = toolCallingEnabled;
+    }
+
+    public int getToolMaxRounds() {
+        return toolMaxRounds;
+    }
+
+    public void setToolMaxRounds(int toolMaxRounds) {
+        this.toolMaxRounds = toolMaxRounds;
     }
 }

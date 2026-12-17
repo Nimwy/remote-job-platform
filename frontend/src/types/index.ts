@@ -142,6 +142,7 @@ export interface ChatSettingsResponse {
   base_url: string;
   model: string;
   enabled: boolean;
+  tool_calling_enabled: boolean;
   api_key_configured: boolean;
   api_key_masked: string | null;
   source: ChatSettingsSource;
@@ -154,6 +155,7 @@ export interface ChatSettingsRequest {
   model: string;
   api_key?: string;
   enabled?: boolean;
+  tool_calling_enabled?: boolean;
 }
 
 export interface ChatSettingsTestResponse {

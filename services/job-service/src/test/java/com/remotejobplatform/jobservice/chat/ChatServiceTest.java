@@ -2,6 +2,7 @@ package com.remotejobplatform.jobservice.chat;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -36,6 +37,7 @@ class ChatServiceTest {
     private ChatSettingsService settingsService;
     private JobRetrievalService retrieval;
     private KnowledgeService knowledge;
+    private ChatToolCallingService toolCallingService;
     private ChatProperties properties;
     private ChatService service;
 
@@ -46,6 +48,7 @@ class ChatServiceTest {
         settingsService = mock(ChatSettingsService.class);
         retrieval = mock(JobRetrievalService.class);
         knowledge = mock(KnowledgeService.class);
+        toolCallingService = mock(ChatToolCallingService.class);
         properties = new ChatProperties();
         properties.setMaxHistory(9);
         properties.setMaxJobs(5);
@@ -54,7 +57,7 @@ class ChatServiceTest {
                 "env", new ChatProviderConfig("ollama", "http://localhost:11434/v1", "qwen2.5:3b", "ollama", 60000)));
         when(providerFactory.providerFor(org.mockito.ArgumentMatchers.any(ChatProviderConfig.class)))
                 .thenReturn(provider);
-        service = new ChatService(providerFactory, settingsService, properties, retrieval, knowledge);
+        service = new ChatService(providerFactory, settingsService, properties, retrieval, knowledge, toolCallingService);
         when(knowledge.knowledge()).thenReturn("FAQ knowledge");
     }
 
@@ -393,6 +396,132 @@ class ChatServiceTest {
         ArgumentCaptor<String> promptCaptor = ArgumentCaptor.forClass(String.class);
         verify(provider).complete(promptCaptor.capture(), org.mockito.ArgumentMatchers.anyList());
         assertThat(promptCaptor.getValue()).contains("Job detail rules (strict)");
+    }
+
+    @Test
+    void usesToolCallingForExternalProviderAndMergesToolCitations() {
+        ToolCallingChatProvider toolProvider = mock(ToolCallingChatProvider.class);
+        when(providerFactory.providerFor(org.mockito.ArgumentMatchers.any(ChatProviderConfig.class)))
+                .thenReturn(toolProvider);
+        when(settingsService.resolve()).thenReturn(new ChatSettingsService.ResolvedChatSettings(
+                "db", new ChatProviderConfig(
+                        "openai", "https://api.openai.com/v1", "gpt-4o-mini", "sk-test", 60000, true)));
+        when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(searchOutcome(job()));
+        when(toolCallingService.chat(org.mockito.ArgumentMatchers.eq(toolProvider), anyString(), anyList()))
+                .thenReturn(new ChatToolCallingService.ToolChatResult(
+                        "Có job phù hợp", List.of(job(8L)), true));
+
+        ChatResponse response = service.chat(new ChatRequest("Tìm job mới", "vi", List.of()));
+
+        assertThat(response.answer()).isEqualTo("Có job phù hợp");
+        assertThat(response.citations()).hasSize(2);
+        assertThat(response.citations().getFirst().id()).isEqualTo(8L);
+        assertThat(response.degraded()).isFalse();
+        ArgumentCaptor<String> promptCaptor = ArgumentCaptor.forClass(String.class);
+        verify(toolCallingService).chat(
+                org.mockito.ArgumentMatchers.eq(toolProvider), promptCaptor.capture(), anyList());
+        assertThat(promptCaptor.getValue()).contains("Quy tắc gọi công cụ");
+        verify(toolProvider, never()).complete(anyString(), anyList());
+    }
+
+    @Test
+    void doesNotUseToolsForOllamaEvenWhenToggleEnabled() {
+        ToolCallingChatProvider toolProvider = mock(ToolCallingChatProvider.class);
+        when(providerFactory.providerFor(org.mockito.ArgumentMatchers.any(ChatProviderConfig.class)))
+                .thenReturn(toolProvider);
+        when(settingsService.resolve()).thenReturn(new ChatSettingsService.ResolvedChatSettings(
+                "db", new ChatProviderConfig(
+                        "ollama", "http://localhost:11434/v1", "qwen2.5:3b", "", 60000, true)));
+        when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(searchOutcome(job()));
+        when(toolProvider.complete(anyString(), anyList())).thenReturn("RAG answer");
+
+        ChatResponse response = service.chat(new ChatRequest("Tìm job Java", "vi", List.of()));
+
+        assertThat(response.answer()).isEqualTo("RAG answer");
+        verify(toolCallingService, never()).chat(org.mockito.ArgumentMatchers.any(ToolCallingChatProvider.class), anyString(), anyList());
+        ArgumentCaptor<String> promptCaptor = ArgumentCaptor.forClass(String.class);
+        verify(toolProvider).complete(promptCaptor.capture(), anyList());
+        assertThat(promptCaptor.getValue()).doesNotContain("Quy tắc gọi công cụ");
+    }
+
+    @Test
+    void respectsToolCallingToggleOffForExternalProvider() {
+        ToolCallingChatProvider toolProvider = mock(ToolCallingChatProvider.class);
+        when(providerFactory.providerFor(org.mockito.ArgumentMatchers.any(ChatProviderConfig.class)))
+                .thenReturn(toolProvider);
+        when(settingsService.resolve()).thenReturn(new ChatSettingsService.ResolvedChatSettings(
+                "db", new ChatProviderConfig(
+                        "openai", "https://api.openai.com/v1", "gpt-4o-mini", "sk-test", 60000, false)));
+        when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(searchOutcome(job()));
+        when(toolProvider.complete(anyString(), anyList())).thenReturn("RAG answer");
+
+        ChatResponse response = service.chat(new ChatRequest("Tìm job Java", "vi", List.of()));
+
+        assertThat(response.answer()).isEqualTo("RAG answer");
+        verify(toolCallingService, never()).chat(
+                org.mockito.ArgumentMatchers.any(ToolCallingChatProvider.class), anyString(), anyList());
+        verify(toolProvider).complete(anyString(), anyList());
+    }
+
+    @Test
+    void fallsBackToRagWhenToolCallingFails() {
+        ToolCallingChatProvider toolProvider = mock(ToolCallingChatProvider.class);
+        when(providerFactory.providerFor(org.mockito.ArgumentMatchers.any(ChatProviderConfig.class)))
+                .thenReturn(toolProvider);
+        when(settingsService.resolve()).thenReturn(new ChatSettingsService.ResolvedChatSettings(
+                "db", new ChatProviderConfig(
+                        "openai", "https://api.openai.com/v1", "gpt-4o-mini", "sk-test", 60000, true)));
+        when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(searchOutcome(job()));
+        when(toolCallingService.chat(org.mockito.ArgumentMatchers.any(ToolCallingChatProvider.class), anyString(), anyList()))
+                .thenThrow(new RuntimeException("tools unsupported"));
+        when(toolProvider.complete(anyString(), anyList())).thenReturn("RAG fallback");
+
+        ChatResponse response = service.chat(new ChatRequest("Tìm job Java", "vi", List.of()));
+
+        assertThat(response.answer()).isEqualTo("RAG fallback");
+        assertThat(response.citations()).hasSize(1);
+        assertThat(response.degraded()).isFalse();
+        ArgumentCaptor<String> promptCaptor = ArgumentCaptor.forClass(String.class);
+        verify(toolProvider).complete(promptCaptor.capture(), anyList());
+        assertThat(promptCaptor.getValue()).doesNotContain("Quy tắc gọi công cụ");
+    }
+
+    @Test
+    void clearsCitationsWhenJobToolReturnsNoResults() {
+        ToolCallingChatProvider toolProvider = mock(ToolCallingChatProvider.class);
+        when(providerFactory.providerFor(org.mockito.ArgumentMatchers.any(ChatProviderConfig.class)))
+                .thenReturn(toolProvider);
+        when(settingsService.resolve()).thenReturn(new ChatSettingsService.ResolvedChatSettings(
+                "db", new ChatProviderConfig(
+                        "openai", "https://api.openai.com/v1", "gpt-4o-mini", "sk-test", 60000, true)));
+        when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(searchOutcome(job()));
+        when(toolCallingService.chat(org.mockito.ArgumentMatchers.eq(toolProvider), anyString(), anyList()))
+                .thenReturn(new ChatToolCallingService.ToolChatResult(
+                        "Không tìm thấy job phù hợp", List.of(), true));
+
+        ChatResponse response = service.chat(new ChatRequest("Tìm job không tồn tại", "vi", List.of()));
+
+        assertThat(response.answer()).isEqualTo("Không tìm thấy job phù hợp");
+        assertThat(response.citations()).isEmpty();
+    }
+
+    @Test
+    void sanitizesToolAnswerWithToolJobsAsFallbackSummary() {
+        ToolCallingChatProvider toolProvider = mock(ToolCallingChatProvider.class);
+        when(providerFactory.providerFor(org.mockito.ArgumentMatchers.any(ChatProviderConfig.class)))
+                .thenReturn(toolProvider);
+        when(settingsService.resolve()).thenReturn(new ChatSettingsService.ResolvedChatSettings(
+                "db", new ChatProviderConfig(
+                        "openai", "https://api.openai.com/v1", "gpt-4o-mini", "sk-test", 60000, true)));
+        when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(searchOutcome(job()));
+        when(toolCallingService.chat(org.mockito.ArgumentMatchers.eq(toolProvider), anyString(), anyList()))
+                .thenReturn(new ChatToolCallingService.ToolChatResult(
+                        "id=8 | Second Job | company=Test Corp", List.of(job(8L)), true));
+
+        ChatResponse response = service.chat(new ChatRequest("Tìm job mới", "vi", List.of()));
+
+        assertThat(response.answer()).contains("Second Job").doesNotContain("id=", "company=");
+        assertThat(response.citations().getFirst().id()).isEqualTo(8L);
     }
 
     @Test

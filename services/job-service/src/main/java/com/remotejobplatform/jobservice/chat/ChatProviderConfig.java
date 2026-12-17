@@ -5,6 +5,15 @@ public record ChatProviderConfig(
         String baseUrl,
         String model,
         String apiKey,
-        int timeoutMs
+        int timeoutMs,
+        boolean toolCallingEnabled
 ) {
+
+    public ChatProviderConfig(String provider,
+                              String baseUrl,
+                              String model,
+                              String apiKey,
+                              int timeoutMs) {
+        this(provider, baseUrl, model, apiKey, timeoutMs, true);
+    }
 }

@@ -30,6 +30,9 @@ public class ChatSettingsEntity {
     @Column(name = "enabled", nullable = false)
     private boolean enabled;
 
+    @Column(name = "tool_calling_enabled", nullable = false)
+    private boolean toolCallingEnabled = true;
+
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
@@ -85,6 +88,14 @@ public class ChatSettingsEntity {
 
     public void setEnabled(boolean enabled) {
         this.enabled = enabled;
+    }
+
+    public boolean isToolCallingEnabled() {
+        return toolCallingEnabled;
+    }
+
+    public void setToolCallingEnabled(boolean toolCallingEnabled) {
+        this.toolCallingEnabled = toolCallingEnabled;
     }
 
     public Instant getUpdatedAt() {

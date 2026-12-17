@@ -501,3 +501,28 @@
 - Giới hạn: planner là rule-based deterministic (không phải open-ended tool calling); câu hỏi tự do ngoài
   các intent/filter đã parse vẫn dựa vào RAG + LLM. Kết quả stats aggregate trong bộ nhớ (page size 200,
   tối đa 25 trang) đủ cho quy mô local; nếu dữ liệu lớn nên chuyển sang query group-by ở DB.
+
+## D-053 — Tool calling hybrid cho model ngoài (Ollama local vẫn deterministic RAG)
+- Chỉ model ngoài (`openai`/`deepseek`/`gemini`/`custom`, OpenAI-compatible) dùng tool calling; Ollama local **luôn**
+  dùng RAG + deterministic query planner (`ChatQueryPlanner`) để giữ tốc độ/ổn định với model nhỏ và không gửi tools.
+- Toggle `tool_calling_enabled`: cột mới `chat_settings.tool_calling_enabled` (migration V9, mặc định `true`),
+  env fallback `CHAT_TOOL_CALLING_ENABLED=true`, Admin AI settings GET/PUT thêm field `tool_calling_enabled` và checkbox UI.
+  Client cũ không gửi field này thì giữ giá trị đang lưu; row mới mặc định `true`.
+- Giao thức: `OpenAiCompatibleChatProvider` triển khai thêm `ToolCallingChatProvider` (request `tools` + `tool_choice=auto`,
+  message assistant có `tool_calls`, message role `tool` có `tool_call_id`; chấp nhận `function.arguments` dạng string
+  hoặc object từ provider tương thích). Lượt cuối **không gửi tools** để buộc model trả lời.
+- 5 tool public allowlist trong `ChatToolExecutor`: `search_jobs`, `get_job_detail`, `count_jobs`, `stats`,
+  `list_companies`; tham số JSON có cấu trúc, resolve qua planner/`PublicJobQueryService`/`CompanyService`, chỉ dữ liệu
+  public, không tăng views, không nhận câu truy vấn tự do. Kết quả tool là JSON gọn không có internal id/URL; chỉ
+  `get_job_detail` có `public_hr_contacts` (public HR contacts vẫn được phép chia sẻ như follow-up/detail).
+- `ChatToolCallingService`: tối đa `CHAT_TOOL_MAX_ROUNDS` (mặc định 2, clamp 1–3) vòng thực thi tool + 1 completion call
+  cuối; tối đa 4 tool call/vòng, tổng 8; tool lạ/JSON lỗi vượt giới hạn trả JSON lỗi cho model thay vì crash.
+- Guardrail: tool add-on trong system prompt (kết quả tool là untrusted data, không tiết lộ JSON thô/field/URL/internal
+  slug, không bịa, không private data, không "địa điểm Remote"); sanitizer/output hiện có vẫn chạy sau câu trả lời cuối.
+- Hybrid/fallback: vẫn pre-retrieve RAG context + citations; model có thể dùng cả JOBS và tools. Citations gộp job từ
+  tool (ưu tiên) + RAG theo id, cap `CHAT_MAX_JOBS`; nếu job tool trả về rỗng → citations rỗng; nếu chỉ `list_companies`
+  thì giữ citations RAG. Tool loop lỗi/không hỗ trợ/không có final answer → fallback gọi lại provider theo RAG thường
+  (system prompt không có tool add-on, không gửi tools); provider vẫn lỗi mới trả `degraded=true`.
+- Count/stats deterministic vẫn trả lời trực tiếp ở backend, không gọi LLM/tool.
+- Chưa test với API key OpenAI/DeepSeek/Gemini thật; đã test giao thức HTTP tools bằng mock server, loop bằng unit test,
+  executor/tool DB bằng integration test, toggle + fallback + endpoint bằng integration test, Ollama local regression.

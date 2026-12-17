@@ -67,7 +67,8 @@ public class ChatSettingsService {
                     entity.getBaseUrl(),
                     entity.getModel(),
                     apiKey,
-                    properties.getTimeoutMs()
+                    properties.getTimeoutMs(),
+                    entity.isToolCallingEnabled()
             );
             return new ResolvedChatSettings("db", config);
         }
@@ -77,7 +78,8 @@ public class ChatSettingsService {
                     properties.getBaseUrl(),
                     properties.getModel(),
                     properties.getApiKey() == null ? "" : properties.getApiKey(),
-                    properties.getTimeoutMs()
+                    properties.getTimeoutMs(),
+                    properties.isToolCallingEnabled()
             );
             return new ResolvedChatSettings("env", config);
         }
@@ -95,6 +97,7 @@ public class ChatSettingsService {
                     entity.getBaseUrl(),
                     entity.getModel(),
                     entity.isEnabled(),
+                    entity.isToolCallingEnabled(),
                     hasKey,
                     masked,
                     "db",
@@ -108,6 +111,7 @@ public class ChatSettingsService {
                     properties.getBaseUrl(),
                     properties.getModel(),
                     true,
+                    properties.isToolCallingEnabled(),
                     hasKey,
                     hasKey ? maskKey(properties.getApiKey()) : null,
                     "env",
@@ -119,6 +123,7 @@ public class ChatSettingsService {
                 properties.getBaseUrl(),
                 properties.getModel(),
                 false,
+                properties.isToolCallingEnabled(),
                 false,
                 null,
                 "stub",
@@ -151,6 +156,9 @@ public class ChatSettingsService {
         String apiKey = resolveApiKey(provider, request.apiKey(), existing);
         requireApiKeyWhenNeeded(provider, apiKey);
         boolean enabled = request.enabled() == null || request.enabled();
+        boolean toolCallingEnabled = request.toolCallingEnabled() != null
+                ? request.toolCallingEnabled()
+                : (existing != null ? existing.isToolCallingEnabled() : true);
 
         if (hasText(apiKey) && !crypto.isConfigured()) {
             throw new ApiException(503, "chat.settings_encryption_not_configured",
@@ -158,7 +166,7 @@ public class ChatSettingsService {
         }
 
         ChatProviderConfig config = new ChatProviderConfig(
-                provider, baseUrl, model, apiKey, properties.getTimeoutMs());
+                provider, baseUrl, model, apiKey, properties.getTimeoutMs(), toolCallingEnabled);
         // Bắt buộc test kết nối thành công trước khi ghi DB.
         testProvider(config);
 
@@ -169,6 +177,7 @@ public class ChatSettingsService {
         entity.setModel(model);
         entity.setApiKeyEncrypted(hasText(apiKey) ? crypto.encrypt(apiKey) : null);
         entity.setEnabled(enabled);
+        entity.setToolCallingEnabled(toolCallingEnabled);
         entity.setUpdatedAt(Instant.now());
         entity.setUpdatedBy(adminUserId);
         repository.save(entity);

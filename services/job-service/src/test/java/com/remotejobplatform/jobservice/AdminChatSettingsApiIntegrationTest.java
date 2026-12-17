@@ -175,6 +175,7 @@ class AdminChatSettingsApiIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.base_url").value(baseUrl))
                 .andExpect(jsonPath("$.model").value("test-model"))
                 .andExpect(jsonPath("$.enabled").value(true))
+                .andExpect(jsonPath("$.tool_calling_enabled").value(true))
                 .andExpect(jsonPath("$.api_key_configured").value(true))
                 .andExpect(jsonPath("$.api_key_masked").isNotEmpty())
                 .andExpect(jsonPath("$.source").value("db"))
@@ -197,6 +198,35 @@ class AdminChatSettingsApiIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.api_key_configured").value(true))
                 .andReturn();
         assertThat(fetched.getResponse().getContentAsString()).doesNotContain(RAW_KEY);
+    }
+
+    @Test
+    void putPersistsToolCallingToggle() throws Exception {
+        String body = """
+                {"provider":"openai","base_url":"%s","model":"test-model","api_key":"%s",
+                 "enabled":true,"tool_calling_enabled":false}
+                """.formatted(baseUrl, RAW_KEY);
+        mockMvc.perform(put("/api/admin/chat-settings").cookie(adminCookie())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tool_calling_enabled").value(false));
+
+        Boolean saved = jdbcTemplate.queryForObject(
+                "SELECT tool_calling_enabled FROM chat_settings WHERE id = 1", Boolean.class);
+        assertThat(saved).isFalse();
+
+        mockMvc.perform(get("/api/admin/chat-settings").cookie(adminCookie()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tool_calling_enabled").value(false));
+
+        // Client cũ không gửi tool_calling_enabled -> giữ giá trị hiện có.
+        mockMvc.perform(put("/api/admin/chat-settings").cookie(adminCookie())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(configJson("openai", baseUrl, "test-model-2", "", true)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.model").value("test-model-2"))
+                .andExpect(jsonPath("$.tool_calling_enabled").value(false));
     }
 
     @Test

@@ -141,6 +141,41 @@ public class JobRetrievalService {
         return RetrievalOutcome.search(plan, jobs);
     }
 
+    /**
+     * Thực thi plan do tool/structured args tạo ra: search/count/stats trực tiếp qua
+     * PublicJobQueryService, không qua bước exact title/follow-up của luồng chat RAG.
+     */
+    @Transactional(readOnly = true)
+    public RetrievalOutcome executeToolPlan(ChatQueryPlan plan) {
+        if (plan.kind() == Kind.COUNT) {
+            return retrieveCount(plan);
+        }
+        if (plan.kind() == Kind.STATS) {
+            return retrieveStats(plan);
+        }
+        long total = publicJobQueryService.count(plan.criteria());
+        List<Long> ids = publicJobQueryService
+                .search(plan.criteria(), 1, plan.limit())
+                .items()
+                .stream()
+                .map(JobListItemResponse::id)
+                .toList();
+        List<JobContext> jobs = publicJobQueryService.findPublicDetailsByIds(ids).stream()
+                .map(detail -> toContext(detail, false))
+                .toList();
+        return new RetrievalOutcome(RetrievalOutcome.Kind.SEARCH, jobs, total, List.of(), plan);
+    }
+
+    /** Chi tiết job public (full description/requirements + public HR contacts) cho tool get_job_detail. */
+    @Transactional(readOnly = true)
+    public RetrievalOutcome findPublicDetailForTool(String idOrSlug) {
+        List<JobContext> jobs = publicJobQueryService.findPublicDetail(idOrSlug)
+                .map(detail -> toContext(detail, true))
+                .map(List::of)
+                .orElse(List.of());
+        return RetrievalOutcome.detail(ChatQueryPlanner.emptyPlan(1), jobs);
+    }
+
     private RetrievalOutcome retrieveCount(ChatQueryPlan plan) {
         long total = publicJobQueryService.count(plan.criteria());
         List<Long> ids = publicJobQueryService

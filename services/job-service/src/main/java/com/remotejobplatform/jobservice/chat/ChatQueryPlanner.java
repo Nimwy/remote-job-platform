@@ -293,6 +293,98 @@ public class ChatQueryPlanner {
         );
     }
 
+    @Transactional(readOnly = true)
+    public String resolveCompanySlug(String value) {
+        if (!hasText(value)) {
+            return null;
+        }
+        String key = ChatQueryAnalyzer.normalizeKey(value);
+        if (key.isBlank()) {
+            return null;
+        }
+        for (CompanyResponse company : companyService.listCompanies()) {
+            if (key.equals(ChatQueryAnalyzer.normalizeKey(company.name()))
+                    || key.equals(ChatQueryAnalyzer.normalizeKey(company.slug().replace('-', ' ')))) {
+                return company.slug();
+            }
+        }
+        return null;
+    }
+
+    @Transactional(readOnly = true)
+    public String resolveCategorySlug(String value) {
+        if (!hasText(value)) {
+            return null;
+        }
+        String key = ChatQueryAnalyzer.normalizeKey(value);
+        if (key.isBlank()) {
+            return null;
+        }
+        for (Category category : categoryRepository.findAllByActiveTrueOrderBySortOrderAscIdAsc()) {
+            if (key.equals(ChatQueryAnalyzer.normalizeKey(category.getName()))
+                    || key.equals(ChatQueryAnalyzer.normalizeKey(category.getSlug().replace('-', ' ')))) {
+                return category.getSlug();
+            }
+        }
+        return null;
+    }
+
+    @Transactional(readOnly = true)
+    public List<String> resolveTagSlugs(List<String> values) {
+        if (values == null || values.isEmpty()) {
+            return List.of();
+        }
+        List<Tag> tags = tagRepository.findAllByActiveTrueOrderByNameAscIdAsc();
+        List<String> result = new ArrayList<>();
+        for (String value : values) {
+            if (!hasText(value)) {
+                continue;
+            }
+            String key = ChatQueryAnalyzer.normalizeKey(value);
+            if (key.isBlank()) {
+                continue;
+            }
+            for (Tag tag : tags) {
+                boolean nameMatch = key.equals(ChatQueryAnalyzer.normalizeKey(tag.getName()));
+                boolean slugMatch = key.equals(ChatQueryAnalyzer.normalizeKey(tag.getSlug().replace('-', ' ')));
+                if ((nameMatch || slugMatch) && !result.contains(tag.getSlug())) {
+                    result.add(tag.getSlug());
+                }
+            }
+        }
+        return result;
+    }
+
+    @Transactional(readOnly = true)
+    public String resolveLocation(String value) {
+        if (!hasText(value)) {
+            return null;
+        }
+        return detectLocation(ChatQueryAnalyzer.normalizeKey(value));
+    }
+
+    public static boolean isGenericLocation(String value) {
+        if (value == null || value.isBlank()) {
+            return true;
+        }
+        String key = ChatQueryAnalyzer.normalizeKey(value);
+        return key.isBlank() || GENERIC_LOCATIONS.contains(key);
+    }
+
+    public static List<String> keywordsFromText(String text) {
+        if (text == null || text.isBlank()) {
+            return List.of();
+        }
+        String key = ChatQueryAnalyzer.normalizeKey(text);
+        return Arrays.stream(key.split("\\s+"))
+                .filter(token -> token.length() >= 2)
+                .filter(token -> token.chars().anyMatch(Character::isLetter))
+                .filter(token -> !STOPWORDS.contains(token))
+                .distinct()
+                .limit(8)
+                .toList();
+    }
+
     public static ChatQueryPlan emptyPlan(int maxJobs) {
         int limit = Math.max(1, Math.min(maxJobs <= 0 ? 5 : maxJobs, 10));
         return new ChatQueryPlan(

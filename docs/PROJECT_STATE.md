@@ -12,7 +12,7 @@ Deploy VPS/native tạm dừng theo phạm vi hiện tại.
 - Docker Engine available
 - Repository initialized with microservices monorepo structure
 - Job Service scaffold: Spring Boot 4.2.0, Java 21, Maven Wrapper
-- PostgreSQL + Flyway migrations V1–V8: categories, tags, hr_profiles, jobs, job_tags, job_views, hr_profile_contacts, chat_settings
+- PostgreSQL + Flyway migrations V1–V9: categories, tags, hr_profiles, jobs, job_tags, job_views, hr_profile_contacts, chat_settings (gồm tool_calling_enabled)
 - JPA entities for the job read model
 - Public `GET /api/jobs` with keyword/category/tags/job type/salary/location/timezone filters and offset pagination
 - Public `GET /api/jobs/{id}` with HR contacts and 24h view deduplication
@@ -93,6 +93,10 @@ Deploy VPS/native tạm dừng theo phạm vi hiện tại.
     (JSON-LD, pagination) và link công ty từ JobCard/job detail
   - **Follow-up RAG**: frontend gửi `citations` của assistant trong 9 tin history gần nhất; backend verify job public,
     resolve `job đó / job đầu tiên / job thứ N`, trả full public detail + HR contacts; prompt add-on theo profile
+  - **Tool calling hybrid (model ngoài)**: `ToolCallingChatProvider` + `ChatToolCallingService` + `ChatToolExecutor`
+    với 5 tool public (`search_jobs`, `get_job_detail`, `count_jobs`, `stats`, `list_companies`); loop tối đa 2 vòng
+    tool + 1 final call, guardrail allowlist/giới hạn call, fallback RAG khi lỗi; toggle `tool_calling_enabled`
+    (DB migration V9 + env `CHAT_TOOL_CALLING_ENABLED` + Admin UI `/admin/ai`); Ollama local luôn RAG deterministic
   - **Prompt profiles**: `LOCAL` cho Ollama, `EXTERNAL` cho OpenAI/DeepSeek/Gemini/custom
     (`ChatPromptBuilder`, chọn theo provider; few-shot trung tính; sanitizer chặn raw field/field labels/prompt leak)
   - **Comparison RAG**: `ChatQueryAnalyzer` nhận diện so sánh vi/en, chuẩn hoá không dấu, tách phía;
@@ -109,10 +113,11 @@ Deploy VPS/native tạm dừng theo phạm vi hiện tại.
   - Lịch sử lưu browser (`localStorage` + session cookie) toàn bộ trong phiên; khi gửi request chỉ lấy
     9 tin gần nhất + tin mới; backend nhận tối đa 9 history
   - Seed 20 job demo idempotent (`scripts/seed-demo-jobs.sh`)
-  - Playwright e2e (30 test, gồm chat mock `/api/chat`, company page, admin-ai),
-    frontend unit (70 test), backend tests (177 test: validation, rate limit, retrieval/comparison,
+  - Playwright e2e (30 test, gồm chat mock `/api/chat`, company page, admin-ai có toggle tool calling),
+    frontend unit (70 test), backend tests (203 test: validation, rate limit, retrieval/comparison,
     query planner multi-filter/company/count/stats/sort/detail, follow-up citations, prompt profiles,
-    hiển thị hình thức thay vì địa điểm Remote, crypto/priority/Admin AI settings API với mock HTTP server)
+    tool calling loop/allowlist/executor/provider HTTP protocol/toggle/fallback + mock HTTP server,
+    hiển thị hình thức thay vì địa điểm Remote, crypto/priority/Admin AI settings API)
   - `docs/CHATBOT.md`
 
 ## Current Architecture
@@ -120,7 +125,8 @@ Microservices, Monorepo. Auth Service owns users/sessions/contacts; Job Service 
 auth-service/job-service; Admin UI `/admin/ai` quản lý provider AI trong DB; chatbot dùng deterministic query planner +
 RAG/follow-up citations + comparison intent (chưa dùng function calling); LLM chạy local trên Ollama Windows
 hoặc model ngoài OpenAI/DeepSeek/Gemini/custom; chatbot dùng deterministic query planner (multi-filter/company/count/
-stats/sort/detail) + follow-up RAG + comparison intent, không function calling.
+stats/sort/detail) + follow-up RAG + comparison intent; model ngoài có thêm tool calling hybrid (toggle, fallback RAG),
+Ollama local vẫn RAG deterministic.
 
 ## Next Step
 - Chatbot local đã có prompt profiles, comparison RAG, Admin AI settings (test-before-save), company page + public

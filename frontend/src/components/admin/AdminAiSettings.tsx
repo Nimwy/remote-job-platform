@@ -27,6 +27,7 @@ type FormState = {
   model: string;
   apiKey: string;
   enabled: boolean;
+  toolCallingEnabled: boolean;
 };
 
 type TestState =
@@ -58,6 +59,7 @@ export function AdminAiSettings() {
       model: data.model,
       apiKey: "",
       enabled: data.enabled,
+      toolCallingEnabled: data.tool_calling_enabled ?? true,
     });
     setTestState({ status: "idle" });
     setSaveError(null);
@@ -207,6 +209,7 @@ export function AdminAiSettings() {
         model: form.model.trim(),
         api_key: form.apiKey.trim() || undefined,
         enabled: form.enabled,
+        tool_calling_enabled: form.toolCallingEnabled,
       });
       applySettings(data);
       setFlash("saved");
@@ -297,6 +300,12 @@ export function AdminAiSettings() {
               <dt className="text-label-sm text-secondary">{t("statusEnabled")}</dt>
               <dd className="text-body-md text-on-surface">
                 {settings.enabled ? t("statusOn") : t("statusOff")}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-label-sm text-secondary">{t("statusToolCalling")}</dt>
+              <dd className="text-body-md text-on-surface">
+                {settings.tool_calling_enabled ? t("toolCallingOn") : t("toolCallingOff")}
               </dd>
             </div>
             <div>
@@ -405,6 +414,25 @@ export function AdminAiSettings() {
               <span>
                 <span className="block text-label-md text-on-surface">{t("enabled")}</span>
                 <span className="block text-body-sm text-secondary">{t("enabledHint")}</span>
+              </span>
+            </label>
+            <label className="flex items-start gap-3 rounded-lg border border-outline-variant bg-surface p-3">
+              <input
+                id="ai-tool-calling"
+                name="tool_calling_enabled"
+                type="checkbox"
+                checked={form.toolCallingEnabled}
+                onChange={(event) => {
+                  const checked = event.target.checked;
+                  setForm((current) => (current ? { ...current, toolCallingEnabled: checked } : current));
+                  setSaveError(null);
+                  setFlash(null);
+                }}
+                className="mt-1 h-4 w-4 accent-[var(--color-primary)]"
+              />
+              <span>
+                <span className="block text-label-md text-on-surface">{t("toolCalling")}</span>
+                <span className="block text-body-sm text-secondary">{t("toolCallingHint")}</span>
               </span>
             </label>
           </div>

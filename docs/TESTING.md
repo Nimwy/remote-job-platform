@@ -283,6 +283,16 @@ cd services/job-service && ./mvnw test
   detail intent trả full public detail + contacts còn search thường không có contacts.
 - `ChatControllerIntegrationTest`: count/stats deterministic qua HTTP (không dùng câu trả lời stub provider),
   follow-up citations public, chặn citation giả, history 9/10, validation.
+- `ChatToolExecutorIntegrationTest`: JSON schema 5 tool, search/count/stats/company/detail public, lọc company/type/sort/limit,
+  contacts HR chỉ ở `get_job_detail`, chặn tool lạ/JSON lỗi, không tăng `views`, loại job hidden.
+- `ChatToolCallingServiceTest`: loop tool → gửi assistant `tool_calls` + tool result → final answer, nhiều vòng,
+  lượt cuối không gửi tools, dừng khi final chỉ có tool call, lỗi executor trả JSON lỗi và tiếp tục.
+- `OpenAiCompatibleChatProviderToolTest`: mock HTTP server kiểm tra serialize `tools`/`tool_choice`, parse `tool_calls`
+  (arguments string và object), lượt cuối bỏ `tools`, gửi `tool_call_id`/assistant tool call, response rỗng báo lỗi.
+- `ChatToolCallingApiIntegrationTest`: `/api/chat` với DB settings + mock HTTP provider gọi tool `search_jobs`,
+  citations từ tool, không tăng views; toggle off dùng RAG không gửi tools; count vẫn deterministic không gọi provider.
+- `AdminChatSettingsApiIntegrationTest`/`ChatSettingsServiceTest`: lưu/đọc `tool_calling_enabled`, mặc định true,
+  client cũ không gửi field giữ giá trị hiện có, env/DB resolve tool flag.
 - `CompanyApiIntegrationTest`: `/api/companies`, filter `company_slug` + sort `newest/salary_desc/salary_asc`,
   reject sort lạ, `PublicJobQueryService` không tăng views, loại job không public.
 - `ChatSettingsCryptoTest`: AES-GCM encrypt/decrypt nonce ngẫu nhiên, thiếu/sai key, tampered ciphertext.

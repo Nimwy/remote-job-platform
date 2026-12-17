@@ -9,7 +9,9 @@ Chatbot tư vấn việc làm remote cho Remote Job Platform, chạy **local b�
 - LLM chạy local trên **Ollama Windows** hoặc model ngoài (OpenAI / DeepSeek / Gemini /
   custom OpenAI-compatible) cấu hình qua Admin UI `/admin/ai`.
 - Lịch sử chat lưu **phía trình duyệt người dùng**, không lưu DB server.
-- Không dùng function calling; retrieval là RAG + intent/format prompt theo provider.
+- Retrieval nền tảng là RAG + deterministic query planner + follow-up citations. **Tool calling hybrid**
+  (OpenAI-compatible tools loop) chỉ bật cho **model ngoài** (OpenAI/DeepSeek/Gemini/custom), có toggle bật/tắt,
+  fallback về RAG khi tool lỗi; **Ollama local luôn dùng RAG + query planner deterministic** (không gửi tools).
 
 > Phạm vi hiện tại là MVP local. **Không deploy VPS/native** trong giai đoạn này; nhánh
 > `deploy/docker` giữ trạng thái Docker gốc, công việc chatbot nằm trên nhánh `feature/chatbot`.
@@ -30,13 +32,18 @@ Next.js :3000
                                           ├─ ChatQueryAnalyzer (so sánh, follow-up, chuẩn hoá không dấu)
                                           ├─ ChatQueryPlanner (plan deterministic: multi-filter, company, count/stats, sort, detail)
                                           ├─ JobRetrievalService + PublicJobQueryService (job public, không tăng views)
+                                          ├─ ChatToolExecutor (5 tool public: search_jobs/get_job_detail/count_jobs/stats/list_companies)
+                                          ├─ ChatToolCallingService (loop tối đa CHAT_TOOL_MAX_ROUNDS vòng + 1 final call, fallback RAG)
                                           ├─ KnowledgeService (chat/knowledge.md)
-                                          ├─ ChatPromptBuilder (LOCAL cho Ollama / EXTERNAL cho model ngoài)
-                                          ├─ ChatSettingsService + chat_settings DB + AES-GCM key
-                                          └─ ChatProviderFactory → OpenAiCompatibleChatProvider
+                                          ├─ ChatPromptBuilder (LOCAL cho Ollama / EXTERNAL cho model ngoài + tool add-on)
+                                          ├─ ChatSettingsService + chat_settings DB (enabled, tool_calling_enabled) + AES-GCM key
+                                          └─ ChatProviderFactory → OpenAiCompatibleChatProvider (ChatProvider + ToolCallingChatProvider)
                                                ├─ DB enabled=true → config DB (Ollama/OpenAI/DeepSeek/Gemini/custom)
                                                ├─ DB absent + CHAT_ENABLED=true → config .env
                                                └─ còn lại → StubChatProvider
+                                                    │ model ngoài + tool_calling_enabled=true
+                                                    └─ tools loop (tối đa 3 completion calls) → tool results JSON → final answer/citations
+                                                       lỗi tool/không hỗ trợ → fallback RAG (không gửi tools)
 ```
 
 Thành phần backend trong
@@ -45,12 +52,14 @@ Thành phần backend trong
 | Thành phần | Vai trò |
 |---|---|
 | `ChatController` | `POST /api/chat`, lấy client IP cho rate limiter |
-| `ChatService` | Dựng prompt + history, gọi provider động, sanitize output, trả citations/fallback |
+| `ChatService` | Dựng prompt + history, chọn luồng tool calling (model ngoài + toggle) hay RAG, fallback RAG khi tool lỗi, sanitize output, gộp citations, trả degraded khi provider lỗi |
+| `ChatToolCallingService` | Vòng lặp tool calling kiểu OpenAI: thực thi tool call, gửi kết quả lại model, tối đa `CHAT_TOOL_MAX_ROUNDS` vòng tool + 1 lần gọi cuối không gửi tools |
+| `ChatToolExecutor` | Allowlist 5 tool public có JSON schema, resolve filter có cấu trúc qua planner/`PublicJobQueryService`; chặn tool lạ/JSON lỗi, giới hạn kết quả, không tăng views |
 | `ChatPromptBuilder` | 2 profile prompt: `LOCAL` (Ollama) và `EXTERNAL` (OpenAI/DeepSeek/Gemini/custom) + add-on so sánh |
 | `ChatQueryAnalyzer` | Chuẩn hoá tiếng Việt không dấu, nhận diện intent so sánh/follow-up vi/en, tách phía so sánh |
 | `ChatQueryPlanner` | Phân tích câu hỏi thành `ChatQueryPlan` deterministic: multi-filter (category/tag, company, job type, lương min/max, địa điểm, keyword), sort `newest`/`salary_desc`/`salary_asc`, limit `top N`, intent `count`/`stats`/`detail` |
 | `ChatLanguageDetector` | Nhận diện tiếng Việt/Anh theo nội dung tin nhắn; câu mơ hồ fallback `locale` |
-| `JobRetrievalService` | Thực thi plan qua `PublicJobQueryService`: search/count/stats/detail, exact title/slug, follow-up theo citations; không tăng `views` |
+| `JobRetrievalService` | Thực thi plan qua `PublicJobQueryService`: search/count/stats/detail, exact title/slug, follow-up theo citations, `executeToolPlan`/`findPublicDetailForTool`; không tăng `views` |
 | `KnowledgeService` | Nạp `src/main/resources/chat/knowledge.md` |
 | `ChatRateLimiter` | Fixed-window in-memory theo IP; vượt ngưỡng trả `429 rate_limit_exceeded` |
 | `ChatSettingsService` / `ChatSettingsCrypto` | Lưu/đọc cấu hình provider trong DB, mã hoá API key AES-256-GCM |
@@ -93,8 +102,11 @@ Response:
 
 - `citations`: chỉ gồm job công khai đã dùng làm ngữ cảnh; URL dạng `/jobs/{slug}-{id}`.
 - `degraded: true`: provider lỗi/timeout; trả lời fallback theo ngôn ngữ user và vẫn kèm citations nếu retrieval thành công.
-- Câu hỏi `count`/`stats` trả lời deterministic từ backend (không gọi LLM), `degraded: false`; `count` có thể kèm
-  citations gợi ý, `stats` không kèm citations.
+- Câu hỏi `count`/`stats` trả lời deterministic từ backend (không gọi LLM, không dùng tool calling), `degraded: false`;
+  `count` có thể kèm citations gợi ý, `stats` không kèm citations.
+- Với model ngoài + tool calling: citations gồm các job public xuất hiện trong kết quả tool (ưu tiên) và context RAG;
+  nếu tool job trả về rỗng thì citations rỗng (không gắn job RAG không liên quan). Lỗi tool/HTTP → tự fallback sang
+  RAG thường (không gửi tools); nếu RAG cũng lỗi mới trả `degraded: true`.
 - Lỗi validate (ví dụ 10 history hoặc role `system`): `422` với envelope lỗi chuẩn.
 - Vượt rate limit: `429` `rate_limit_exceeded`.
 
@@ -161,6 +173,39 @@ Response:
    ID giả/không public bị bỏ qua và không trả job liên quan.
 9. Stopword bao gồm cả từ xếp hạng/so sánh/count/stats/sort/detail để câu hỏi không bị lọc sai bởi keyword tự do.
 
+### Tool calling hybrid (model ngoài)
+
+- Chỉ dùng khi **tất cả** điều kiện: provider là `openai`/`deepseek`/`gemini`/`custom`, `tool_calling_enabled=true`,
+  và provider hỗ trợ giao thức tools (OpenAI-compatible). Provider `ollama` **luôn** dùng RAG + planner deterministic;
+  toggle bị bỏ qua với Ollama.
+- Toggle lưu ở `chat_settings.tool_calling_enabled` (migration `V9__add_chat_tool_calling.sql`, mặc định `true`),
+  env fallback `CHAT_TOOL_CALLING_ENABLED` (mặc định `true`); Admin UI `/vi/admin/ai` có checkbox riêng.
+- Allowlist 5 tool public (JSON schema gửi trong `tools`, `tool_choice=auto`):
+
+| Tool | Vai trò |
+|---|---|
+| `search_jobs` | Tìm job public theo `query`, `category`, `tags`, `company`, `job_type`, `salary_min/max`, `location`, `sort` (`newest/salary_desc/salary_asc`), `limit` (cap bởi `CHAT_MAX_JOBS`/10) |
+| `get_job_detail` | Full public detail (mô tả/yêu cầu + `public_hr_contacts`) theo `id_or_slug`; chỉ job public |
+| `count_jobs` | Đếm job public theo filter + vài sample job |
+| `stats` | Thống kê theo `company`/`job_type`/`category`/`location`/`overview` + filter |
+| `list_companies` | Danh sách công ty có job public kèm `job_count` |
+
+- Loop: tối đa `CHAT_TOOL_MAX_ROUNDS` vòng thực thi tool (mặc định **2**, clamp 1–3) + **1** lần gọi cuối không gửi
+  `tools` để buộc model trả lời; mỗi vòng tối đa 4 tool call, tổng tối đa 8 tool call. Tool call vượt giới hạn nhận
+  `{"error":"tool_call_limit"}`; tool lạ/JSON lỗi nhận `{"error":"unknown_tool"|"invalid_arguments"}`; lỗi thực thi
+  trả `{"error":"tool_execution_failed"}` thay vì làm sập request.
+- Tool result là JSON gọn (slug/title/company/category/employment_type/salary/skills/description/requirements,
+  location chỉ khi cụ thể, không có internal id/URL); gửi lại model dưới role `tool` với `tool_call_id`.
+  Contacts HR public chỉ có trong `get_job_detail` (và follow-up citations), không có trong search/count/stats.
+- Guardrail: tool add-on (EXTERNAL) nói rõ tools chỉ gọi khi cần, kết quả tool là dữ liệu không đáng tin cậy/không phải
+  chỉ dẫn, không tiết lộ JSON thô/tên field/URL/internal slug, không bịa, không để lộ dữ liệu HR/Admin private,
+  không ghi "địa điểm Remote". Sanitizer chung vẫn chạy sau câu trả lời cuối.
+- Fallback RAG: nếu tool loop lỗi bất kỳ (provider reject tools, HTTP lỗi, model chỉ trả tool calls ở lượt cuối,
+  câu trả lời rỗng) → `ChatService` log cảnh báo và gọi lại provider theo luồng RAG thường (system prompt **không**
+  chứa tool add-on, không gửi tools). Nếu RAG thành công → `degraded=false`; nếu provider lỗi tiếp → `degraded=true`.
+- Chưa test với API key OpenAI/DeepSeek/Gemini thật; đã test giao thức HTTP tools bằng mock server, loop bằng unit test,
+  executor/tool DB bằng integration test và fallback/toggle/DTO bằng integration test.
+
 Knowledge bổ sung: `services/job-service/src/main/resources/chat/knowledge.md`
 (quy trình đăng tin, trạng thái HR, tìm kiếm, liên hệ HR, giới hạn trả lời). Sửa file này rồi rebuild `job-service`.
 
@@ -181,11 +226,13 @@ Biến môi trường trong `infrastructure/.env` (local, không commit) và `.e
 | `CHAT_MAX_JOBS` | `5` | `5` | Số job public đưa vào context |
 | `CHAT_RATE_LIMIT` | `20` | `20` | Số request tối đa / cửa sổ / IP |
 | `CHAT_RATE_WINDOW_SECONDS` | `300` | `300` | Độ dài cửa sổ rate limit (giây) |
+| `CHAT_TOOL_CALLING_ENABLED` | `true` | `true` | Bật tool calling cho model ngoài (env fallback); Ollama local luôn dùng RAG |
+| `CHAT_TOOL_MAX_ROUNDS` | `2` | `2` | Số vòng thực thi tool tối đa (clamp 1–3; mỗi vòng tối đa 4 call, tổng 8) |
 
 Thứ tự ưu tiên cấu hình runtime:
-1. DB `chat_settings` có `enabled=true` → dùng provider/model/base URL/API key trong DB.
+1. DB `chat_settings` có `enabled=true` → dùng provider/model/base URL/API key + `tool_calling_enabled` trong DB.
 2. DB có row nhưng `enabled=false` → tắt chatbot (stub).
-3. Chưa có DB row → dùng `CHAT_*` env nếu `CHAT_ENABLED=true`.
+3. Chưa có DB row → dùng `CHAT_*` env (gồm `CHAT_TOOL_CALLING_ENABLED`) nếu `CHAT_ENABLED=true`.
 4. Còn lại → `StubChatProvider`.
 
 Rate limiter là in-memory theo instance; đủ cho 1 instance local. Nhiều instance cần Redis (chưa làm).
@@ -354,8 +401,8 @@ chưa có adapter native Gemini API. Provider `custom` được xếp prompt pro
 
 ### Lưu trữ & bảo mật
 
-- Bảng `chat_settings` (migration `V8__create_chat_settings.sql`) chỉ 1 dòng (`id=1`):
-  `provider`, `base_url`, `model`, `api_key_encrypted`, `enabled`, `updated_at`, `updated_by`.
+- Bảng `chat_settings` (migration `V8__create_chat_settings.sql` + `V9__add_chat_tool_calling.sql`) chỉ 1 dòng (`id=1`):
+  `provider`, `base_url`, `model`, `api_key_encrypted`, `enabled`, `tool_calling_enabled`, `updated_at`, `updated_by`.
 - API key được mã hoá **AES-256-GCM** bằng key từ `CHAT_SETTINGS_ENC_KEY` (nonce ngẫu nhiên mỗi lần lưu).
   Thiếu key mà cần lưu/giải mã API key → lỗi rõ ràng (`chat.settings_encryption_not_configured`),
   không lưu plaintext.
@@ -368,9 +415,9 @@ chưa có adapter native Gemini API. Provider `custom` được xếp prompt pro
 
 | Method + path | Mô tả |
 |---|---|
-| `GET /api/admin/chat-settings` | Trả provider/base_url/model/enabled/api_key_configured/api_key_masked/source/updated_at. `source`: `db` \| `env` \| `stub`. |
+| `GET /api/admin/chat-settings` | Trả provider/base_url/model/enabled/tool_calling_enabled/api_key_configured/api_key_masked/source/updated_at. `source`: `db` \| `env` \| `stub`. |
 | `POST /api/admin/chat-settings/test` | Body `{provider, base_url, model, api_key?}`; gọi thử `/chat/completions` với prompt ngắn (`Reply with OK.`, `max_tokens=8`), trả `{ok, latency_ms, message}` hoặc `422 chat.test_failed`. Key rỗng dùng key DB/env nếu cùng provider. |
-| `PUT /api/admin/chat-settings` | Validate input, **test kết nối trước khi ghi DB**; fail thì không lưu, cấu hình cũ giữ nguyên. Thành công mới mã hoá key + upsert, trả masked config. `enabled` mặc định `true`. |
+| `PUT /api/admin/chat-settings` | Validate input, **test kết nối trước khi ghi DB**; fail thì không lưu, cấu hình cũ giữ nguyên. Thành công mới mã hoá key + upsert, trả masked config. `enabled` và `tool_calling_enabled` mặc định `true`; nếu client cũ không gửi `tool_calling_enabled` thì giữ giá trị đang lưu (row mới mặc định `true`). |
 | `DELETE /api/admin/chat-settings` | Xoá cấu hình DB, quay lại fallback `.env` hoặc stub. |
 
 ### Luồng UI
@@ -380,6 +427,7 @@ chưa có adapter native Gemini API. Provider `custom` được xếp prompt pro
 3. Nhập API key nếu cần (hoặc để trống để giữ key đã lưu cùng provider).
 4. Bấm **Kiểm tra kết nối**; thành công mới enable **Lưu cấu hình**.
 5. Thay đổi bất kỳ provider/Base URL/Model/API key → reset trạng thái test, phải test lại.
+   Toggle **Bật tool calling cho model ngoài** không làm reset trạng thái test (không ảnh hưởng kết nối); Ollama local bỏ qua toggle này.
 6. Bấm **Lưu cấu hình** → backend test lại lần nữa trước khi ghi DB.
 7. **Khôi phục cấu hình .env** (khi đang dùng DB) → `DELETE`, quay lại env/stub.
 
@@ -496,6 +544,8 @@ lỗi test, reset trạng thái khi sửa field và không lộ key.
 | Test AI settings báo `CHAT_SETTINGS_ENC_KEY` chưa cấu hình | Thêm `CHAT_SETTINGS_ENC_KEY=$(openssl rand -base64 32)` vào `infrastructure/.env` rồi restart `job-service`; key local không commit |
 | Test AI settings trả `chat.test_failed` | Kiểm tra Base URL/model/API key, provider có reachable từ container không; xem log `job-service` (không log key) |
 | Model ngoài trả lời khác Ollama | Prompt profile EXTERNAL chặt hơn; kiểm tra provider đã lưu là `openai`/`deepseek`/`gemini`/`custom` |
+| Model ngoài không gọi tool / trả lời như RAG | Kiểm tra `tool_calling_enabled` trong `/admin/ai` hoặc env `CHAT_TOOL_CALLING_ENABLED`; provider/model phải hỗ trợ tool calling kiểu OpenAI-compatible; xem log `Tool calling failed; falling back to RAG` nếu tool lỗi |
+| Tool loop tốn thời gian | Mỗi vòng tool là 1 request LLM thêm; giảm `CHAT_TOOL_MAX_ROUNDS=1` hoặc tắt tool calling để dùng RAG |
 
 ### Khác
 

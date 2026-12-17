@@ -2,6 +2,7 @@ package com.remotejobplatform.jobservice.chat;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -17,6 +18,7 @@ import com.remotejobplatform.jobservice.chat.ChatProvider.ChatProviderException;
 import com.remotejobplatform.jobservice.chat.ChatProvider.Message;
 import com.remotejobplatform.jobservice.chat.ChatQueryPlan.GroupBy;
 import com.remotejobplatform.jobservice.chat.ChatSettingsService.ResolvedChatSettings;
+import com.remotejobplatform.jobservice.chat.ChatToolCallingService.ToolChatResult;
 import com.remotejobplatform.jobservice.chat.JobRetrievalService.JobContext;
 import com.remotejobplatform.jobservice.chat.RetrievalOutcome.StatsSection;
 import com.remotejobplatform.jobservice.chat.dto.ChatRequest;
@@ -37,18 +39,21 @@ public class ChatService {
     private final ChatProperties properties;
     private final JobRetrievalService retrievalService;
     private final KnowledgeService knowledgeService;
+    private final ChatToolCallingService toolCallingService;
     private final ChatPromptBuilder promptBuilder = new ChatPromptBuilder();
 
     public ChatService(ChatProviderFactory providerFactory,
                        ChatSettingsService settingsService,
                        ChatProperties properties,
                        JobRetrievalService retrievalService,
-                       KnowledgeService knowledgeService) {
+                       KnowledgeService knowledgeService,
+                       ChatToolCallingService toolCallingService) {
         this.providerFactory = providerFactory;
         this.settingsService = settingsService;
         this.properties = properties;
         this.retrievalService = retrievalService;
         this.knowledgeService = knowledgeService;
+        this.toolCallingService = toolCallingService;
     }
 
     public ChatResponse chat(ChatRequest request) {
@@ -105,7 +110,7 @@ public class ChatService {
             addons.add(promptBuilder.detailAddon(profile, language));
         }
         String intentAddon = addons.isEmpty() ? null : String.join("\n\n", addons);
-        String systemPrompt = promptBuilder.build(
+        String baseSystemPrompt = promptBuilder.build(
                 profile,
                 language,
                 knowledgeService.knowledge(),
@@ -113,15 +118,63 @@ public class ChatService {
                 intentAddon
         );
         ChatProvider provider = providerFactory.providerFor(providerConfig);
+        boolean useTools = provider instanceof ToolCallingChatProvider
+                && providerConfig != null
+                && providerConfig.toolCallingEnabled()
+                && !"ollama".equalsIgnoreCase(String.valueOf(providerConfig.provider()).trim());
+        if (useTools) {
+            List<String> toolAddons = new ArrayList<>(addons);
+            toolAddons.add(promptBuilder.toolCallingAddon(profile, language));
+            String toolPrompt = promptBuilder.build(
+                    profile,
+                    language,
+                    knowledgeService.knowledge(),
+                    jobs,
+                    String.join("\n\n", toolAddons)
+            );
+            try {
+                ToolChatResult toolResult = toolCallingService.chat(
+                        (ToolCallingChatProvider) provider, toolPrompt, history);
+                List<JobContext> finalJobs = mergeToolJobs(jobs, toolResult);
+                String answer = sanitizeAnswer(toolResult.answer(), language, finalJobs);
+                return new ChatResponse(answer, toCitations(finalJobs), false);
+            } catch (RuntimeException ex) {
+                log.warn("Tool calling failed; falling back to RAG: {}", ex.getMessage());
+            }
+        }
 
         try {
-            String rawAnswer = provider.complete(systemPrompt, history);
+            String rawAnswer = provider.complete(baseSystemPrompt, history);
             String answer = sanitizeAnswer(rawAnswer, language, jobs);
             return new ChatResponse(answer, citations, false);
         } catch (ChatProviderException ex) {
             log.warn("Chat provider failed: {}", ex.getMessage());
             return new ChatResponse(fallbackAnswer(language), citations, true);
         }
+    }
+
+    private List<JobContext> mergeToolJobs(List<JobContext> ragJobs, ToolChatResult toolResult) {
+        if (!toolResult.jobToolCalled()) {
+            return ragJobs;
+        }
+        if (toolResult.jobs().isEmpty()) {
+            return List.of();
+        }
+        int cap = Math.max(1, Math.min(properties.getMaxJobs(), 10));
+        Map<Long, JobContext> merged = new LinkedHashMap<>();
+        for (JobContext job : toolResult.jobs()) {
+            if (merged.size() >= cap) {
+                break;
+            }
+            merged.putIfAbsent(job.id(), job);
+        }
+        for (JobContext job : ragJobs) {
+            if (merged.size() >= cap) {
+                break;
+            }
+            merged.putIfAbsent(job.id(), job);
+        }
+        return List.copyOf(merged.values());
     }
 
     private List<Citation> toCitations(List<JobContext> jobs) {

@@ -113,6 +113,21 @@ class ChatPromptBuilderTest {
     }
 
     @Test
+    void toolCallingAddonCoversToolsGuardrailsAndLanguage() {
+        String vi = builder.toolCallingAddon(PromptProfile.EXTERNAL, "vi");
+        String en = builder.toolCallingAddon(PromptProfile.EXTERNAL, "en");
+
+        assertThat(vi).contains(
+                "Quy tắc gọi công cụ", "search_jobs", "get_job_detail", "count_jobs", "stats",
+                "list_companies", "dữ liệu không đáng tin cậy", "HR công khai", "internal id/slug",
+                "địa điểm Remote");
+        assertThat(en).contains(
+                "Tool calling rules", "search_jobs", "get_job_detail", "count_jobs", "stats",
+                "list_companies", "untrusted data", "Public HR contacts", "raw JSON",
+                "never describe location as \"Remote\"");
+    }
+
+    @Test
     void detailAddonCoversFullDetailContactsAndLinks() {
         String localVi = builder.detailAddon(PromptProfile.LOCAL, "vi");
         String externalVi = builder.detailAddon(PromptProfile.EXTERNAL, "vi");

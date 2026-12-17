@@ -7,6 +7,7 @@ public record ChatSettingsResponse(
         String baseUrl,
         String model,
         boolean enabled,
+        boolean toolCallingEnabled,
         boolean apiKeyConfigured,
         String apiKeyMasked,
         String source,

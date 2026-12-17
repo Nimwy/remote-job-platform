@@ -22,6 +22,8 @@ public record ChatSettingsRequest(
         @Size(max = 1000)
         String apiKey,
 
-        Boolean enabled
+        Boolean enabled,
+
+        Boolean toolCallingEnabled
 ) {
 }
