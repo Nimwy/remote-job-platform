@@ -2,6 +2,7 @@ import type { ChatCitation, ChatHistoryMessage } from "@/types";
 
 export const CHAT_STORAGE_KEY = "rjp:chat:v1";
 export const CHAT_SESSION_COOKIE = "rjp_chat_session";
+/** Số tin gần nhất gửi kèm request /api/chat (không phải giới hạn lưu localStorage). */
 export const CHAT_MAX_HISTORY = 9;
 export const CHAT_MAX_MESSAGE_LENGTH = 2000;
 
@@ -43,6 +44,7 @@ export function ensureChatSession(): void {
   }
 }
 
+/** Cắt còn tối đa 9 tin gần nhất để gửi làm history cho backend. */
 export function trimMessages(messages: ChatMessageItem[]): ChatMessageItem[] {
   return messages.slice(-CHAT_MAX_HISTORY);
 }
@@ -84,7 +86,7 @@ export function parseStoredMessages(raw: string | null): ChatMessageItem[] {
         ...(citations && citations.length > 0 ? { citations } : {}),
       });
     }
-    return trimMessages(valid);
+    return valid;
   } catch {
     return [];
   }
@@ -106,13 +108,13 @@ export function saveChatMessages(messages: ChatMessageItem[]): void {
     return;
   }
   try {
-    localStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(trimMessages(messages)));
+    localStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(messages));
   } catch {
     // Bỏ qua nếu trình duyệt chặn storage
   }
 }
 
-/** Chuyển lịch sử đã lưu thành payload gửi backend (tối đa 9 tin gần nhất). */
+/** Chuyển lịch sử đã lưu thành payload gửi backend (chỉ lấy 9 tin gần nhất). */
 export function toHistoryPayload(messages: ChatMessageItem[]): ChatHistoryMessage[] {
   return trimMessages(messages).map((message) => ({
     role: message.role,

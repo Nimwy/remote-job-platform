@@ -353,7 +353,8 @@
 - Chưa streaming, chưa vector search; thêm khi có nhu cầu thực tế.
 
 ## D-044 — Lịch sử chat lưu phía trình duyệt + giới hạn 9 tin
-- Lịch sử lưu phía user trong `localStorage` key `rjp:chat:v1` (tối đa 9 message gần nhất, kèm citations);
+- Lịch sử lưu phía user trong `localStorage` key `rjp:chat:v1` (ghi chú: phạm vi lưu đã được sửa ở D-051
+  — lưu toàn bộ hội thoại trong phiên, chỉ cắt 9 tin gần nhất khi gửi request, kèm citations);
   server không lưu lịch sử chat, không cần bảng DB/cleanup.
 - Dùng session cookie `rjp_chat_session=1` (`Path=/; SameSite=Lax`, không `Expires`/`Max-Age`) làm dấu phiên trình duyệt:
   không có cookie khi mount → xoá `localStorage` cũ và tạo cookie mới.
@@ -377,7 +378,8 @@
   → `auth-service :8081`; `/api/**` còn lại (gồm `/api/chat`) → `job-service :8080`.
   `src/lib/server.ts` dùng `JOB_API_URL` cho SSR public.
 - Widget chat được viết lại theo cấu trúc frontend gốc (`src/services/chat.ts`, `src/hooks/useChat.ts`,
-  `src/lib/chat.ts`, `src/components/chat/*`) và theme teal gốc; giữ hành vi Messenger/persistence 9 tin.
+  `src/lib/chat.ts`, `src/components/chat/*`) và theme teal gốc; giữ hành vi Messenger/persistence
+  toàn bộ hội thoại trong phiên (gửi 9 tin gần nhất — xem D-051).
 - Playwright e2e gốc được chuyển sang backend Java: bỏ Python `backend-e2e`/`global-setup`,
   CI seed 20 job demo trước khi chạy UI e2e, public spec tự tạo job riêng để không phụ thuộc thứ tự dữ liệu.
 - Giữ `Dockerfile` standalone để không làm hỏng build tooling hiện có, dù hiện không deploy frontend.
@@ -462,3 +464,14 @@
 - Fallback summary `ChatService` cũng đổi sang `hình thức Full-time` (thay vì `địa điểm Remote`) và chỉ
   thêm địa điểm khi là thành phố/quốc gia cụ thể.
 - Bổ sung test cho context/fallback/prompt; kiểm chứng thật với câu hỏi job Python lương cao nhất.
+
+## D-051 — Sửa phạm vi lịch sử: lưu toàn bộ, chỉ gửi 9 tin gần nhất
+- Yêu cầu gốc: lịch sử chat chỉ mất khi tắt hẳn trình duyệt; không giới hạn lưu còn 9 tin.
+- `localStorage` (`rjp:chat:v1`) lưu **toàn bộ hội thoại** (message + citations) trong phiên trình duyệt;
+  không cắt 9 ở `parseStoredMessages` / `saveChatMessages` / `applyMessages`.
+- Khi gửi `/api/chat`: `toHistoryPayload` lấy **9 message gần nhất trước tin mới** + tin mới.
+  Backend vẫn validate `history` tối đa 9 (`@Size(max = 9)`) và tự thêm system prompt/knowledge/job context.
+- Session cookie `rjp_chat_session` giữ nguyên hành vi: tắt hẳn trình duyệt → xoá lịch sử;
+  refresh/đóng tab/mở tab mới khi browser còn mở → còn toàn bộ hội thoại.
+- Cập nhật unit test (lưu/parse >9 tin vẫn đủ), Playwright e2e (6 lượt lưu 12 message, request history ≤9)
+  và tài liệu.

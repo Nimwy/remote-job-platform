@@ -18,11 +18,23 @@ function messages(count: number): ChatMessageItem[] {
 }
 
 describe("chat persistence helpers", () => {
-  it("keeps only the last 9 messages", () => {
+  it("keeps only the last 9 messages for the request payload", () => {
     const trimmed = trimMessages(messages(12));
     expect(trimmed).toHaveLength(CHAT_MAX_HISTORY);
     expect(trimmed[0].content).toBe("message 3");
     expect(trimmed[trimmed.length - 1].content).toBe("message 11");
+  });
+
+  it("keeps all stored messages beyond 9 when parsing", () => {
+    const stored = messages(15).map((message) => ({
+      id: message.id,
+      role: message.role,
+      content: message.content,
+    }));
+    const parsed = parseStoredMessages(JSON.stringify(stored));
+    expect(parsed).toHaveLength(15);
+    expect(parsed[0].content).toBe("message 0");
+    expect(parsed[14].content).toBe("message 14");
   });
 
   it("parses valid history and drops invalid entries", () => {

@@ -227,7 +227,7 @@ E2E_ADMIN_EMAIL="$ADMIN_EMAIL" E2E_ADMIN_PASSWORD="$ADMIN_PASSWORD" npx playwrig
 | `public.spec.ts` | trang chủ/search/chi tiết/category/tag, i18n, JSON-LD; tự seed job riêng qua API |
 | `hr.spec.ts` | HR dashboard, tạo job qua form → gửi duyệt → Admin duyệt |
 | `admin.spec.ts` | Admin login, 4 màn quản trị, duyệt pending job |
-| `chat.spec.ts` | ChatWidget ẩn/hiện theo route, gửi tin + citation, thu nhỏ/Esc, persistence + cookie, 9 history, retry/unread, mobile, English, render bold/link an toàn (mock `/api/chat`) |
+| `chat.spec.ts` | ChatWidget ẩn/hiện theo route, gửi tin + citation, thu nhỏ/Esc, persistence + cookie, lưu full hội thoại nhưng gửi tối đa 9 history, retry/unread, mobile, English, render bold/link an toàn (mock `/api/chat`) |
 | `admin-ai.spec.ts` | Admin `/vi/admin/ai`: test-before-save, lưu cấu hình OpenAI, key masked/không lộ raw key, test fail giữ Lưu disabled, sửa field reset trạng thái test (mock `/api/admin/chat-settings**`) |
 
 **Seed dữ liệu**
@@ -256,7 +256,7 @@ npm test
 
 - Chạy `vitest run`, environment `node`, alias `@` → `src` (component test dùng Testing Library/jsdom).
 - Phạm vi: component (`CompanyLogo`, `JobForm.dirty`), hooks (`useAdmin`), services (`admin`, `auth`, `hr`, `jobs`),
-  lib (`api`, `date`, `structured-data`, `url`, `chat`: trim/parse/history 9 tin, ẩn route;
+  lib (`api`, `date`, `structured-data`, `url`, `chat`: lưu/parse full hội thoại, cắt 9 tin khi gửi request, ẩn route;
   `aiSettings`: presets/required key/signature test-before-save).
 - CI frontend chạy `npm test` trước `npm run build`.
 - Dùng Testing Library/jsdom cho component test; UI luồng đầy đủ dùng Playwright ở mục 12.

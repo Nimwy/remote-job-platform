@@ -97,7 +97,8 @@ Deploy VPS/native tạm dừng theo phạm vi hiện tại.
   - Frontend `/vi/admin/ai` (provider presets, key masked, test-before-save, reset `.env`), i18n vi/en
   - Frontend gốc `remote-it-job` dùng cho dự án local: ChatWidget kiểu Messenger theo theme teal,
     ẩn ở auth/HR/Admin, thu nhỏ giữ hội thoại, không nút new chat
-  - Lịch sử lưu browser (`localStorage` + session cookie), tối đa 9 tin; backend nhận tối đa 9 history
+  - Lịch sử lưu browser (`localStorage` + session cookie) toàn bộ trong phiên; khi gửi request chỉ lấy
+    9 tin gần nhất + tin mới; backend nhận tối đa 9 history
   - Seed 20 job demo idempotent (`scripts/seed-demo-jobs.sh`)
   - Playwright e2e (28 test, gồm 8 test chat mock `/api/chat`, render markdown an toàn, 2 test admin-ai),
     frontend unit (68 test), backend tests (146 test: validation, rate limit, retrieval/comparison,

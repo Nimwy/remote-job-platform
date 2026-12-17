@@ -95,8 +95,8 @@ messages/                   # vi.json, en.json
 ## Chat widget
 
 - Nút nổi kiểu Messenger, theme teal của `remote-it-job`; ẩn ở login/register/hr/admin.
-- `src/services/chat.ts` gọi `POST /api/chat` → `job-service`; lịch sử tối đa 9 tin lưu
-  `localStorage` (`rjp:chat:v1`) + session cookie `rjp_chat_session`.
+- `src/services/chat.ts` gọi `POST /api/chat` → `job-service`; toàn bộ hội thoại trong phiên lưu
+  `localStorage` (`rjp:chat:v1`) + session cookie `rjp_chat_session`; khi gửi chỉ lấy 9 tin gần nhất + tin mới.
 - Citations là chip link locale-aware; assistant render `**bold**`, bullet và link nội bộ an toàn.
 - E2E `e2e/chat.spec.ts` mock `/api/chat` (8 test); chạy trong full suite `npx playwright test`.
 

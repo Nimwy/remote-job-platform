@@ -157,7 +157,7 @@ test.describe("Chat widget", () => {
     expect((await context.cookies()).some((cookie) => cookie.name === "rjp_chat_session")).toBe(true);
   });
 
-  test("sends at most 9 history messages and stores only the latest 9", async ({ page }) => {
+  test("sends at most 9 history messages but keeps the full conversation", async ({ page }) => {
     const calls: ChatPayload[] = [];
     await page.route("**/api/chat", async (route) => {
       const payload = route.request().postDataJSON() as ChatPayload;
@@ -199,10 +199,11 @@ test.describe("Chat widget", () => {
     const stored = JSON.parse(
       (await page.evaluate((key) => localStorage.getItem(key), CHAT_STORAGE_KEY)) ?? "[]",
     ) as { role: string; content: string }[];
-    expect(stored).toHaveLength(9);
-    expect(stored[0]).toMatchObject({ role: "assistant", content: "Trả lời cho Câu hỏi 2" });
-    expect(stored[1]).toMatchObject({ role: "user", content: "Câu hỏi 3" });
-    expect(stored[8]).toMatchObject({ role: "assistant", content: "Trả lời cho Câu hỏi 6" });
+    expect(stored).toHaveLength(12);
+    expect(stored[0]).toMatchObject({ role: "user", content: "Câu hỏi 1" });
+    expect(stored[1]).toMatchObject({ role: "assistant", content: "Trả lời cho Câu hỏi 1" });
+    expect(stored[10]).toMatchObject({ role: "user", content: "Câu hỏi 6" });
+    expect(stored[11]).toMatchObject({ role: "assistant", content: "Trả lời cho Câu hỏi 6" });
   });
 
   test("shows error, retries without duplicating the user message and badges unread replies", async ({

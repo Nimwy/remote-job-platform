@@ -289,20 +289,22 @@ frontend/messages/vi.json, en.json                 # key "chat"
 |---|---|
 | `localStorage` key | `rjp:chat:v1` |
 | Session cookie | `rjp_chat_session=1`, `Path=/; SameSite=Lax`, **không** `Expires`/`Max-Age` |
-| Số message lưu | tối đa **9** message gần nhất (`user` + `assistant`, kèm citations) |
+| Số message lưu | **Toàn bộ hội thoại trong phiên trình duyệt** (không cắt còn 9), kèm citations |
+| Ngữ cảnh gửi request | **9 message gần nhất trước tin mới** + tin mới |
 | Nơi lưu | Trình duyệt người dùng (theo origin), **không** lưu DB server |
 
 ### Cơ chế
 
 1. Khi widget mount: nếu **không** có cookie `rjp_chat_session` → xoá `localStorage` key `rjp:chat:v1`,
    sau đó set session cookie mới.
-2. Nếu có cookie → đọc và chuẩn hoá lịch sử từ `localStorage` (bỏ entry hỏng, chỉ nhận `user`/`assistant`, cắt còn 9 tin cuối).
+2. Nếu có cookie → đọc và chuẩn hoá **toàn bộ** lịch sử từ `localStorage` (bỏ entry hỏng, chỉ nhận `user`/`assistant`, không cắt 9).
 3. Khi gửi câu mới:
-   - `history` = tối đa 9 tin đã lưu (chỉ gồm `role` + `content`),
+   - `history` = **9 tin gần nhất** trước tin mới (chỉ gồm `role` + `content`),
    - `message` = tin mới,
    - backend tự thêm system prompt + knowledge + job context.
-   - Tổng gửi cho Ollama tối đa: 1 system + 9 history + 1 tin mới = 11 message.
-4. Sau khi có trả lời: thêm câu trả lời vào danh sách, lưu và cắt còn 9 message cuối.
+   - Tổng gửi cho provider tối đa: 1 system + 9 history + 1 tin mới = 11 message.
+   - Backend vẫn validate `history` tối đa 9 (`@Size(max = 9)`).
+4. Sau khi có trả lời: thêm câu trả lời vào danh sách và lưu **toàn bộ** (không cắt 9).
 5. System prompt **không** lưu ở browser.
 
 ### Hành vi
@@ -498,5 +500,7 @@ lỗi test, reset trạng thái khi sửa field và không lộ key.
 - Sắp hạng lương dùng `salary_max`/`salary_min` với `NULLS LAST`; job có lương "từ X" (max null)
   có thể xếp sau job có max thấp hơn. Chưa dùng biểu thức `COALESCE` trong DB.
 - E2E tạo HR/job test trong DB local; dọn các job `e2e-%` nếu muốn giữ lại đúng 22 job demo.
+- Lịch sử chat lưu toàn bộ trong phiên bằng `localStorage`; nếu hội thoại rất dài chạm quota trình duyệt,
+  lần lưu sau có thể bị bỏ qua (chưa thêm giới hạn kỹ thuật lớn).
 - Câu trả lời do LLM sinh có thể không ổn định giữa các lần; citations lấy trực tiếp từ DB nên vẫn đáng tin để mở job.
 - Chưa deploy VPS/native; chỉ chạy local bằng Docker theo phạm vi MVP.

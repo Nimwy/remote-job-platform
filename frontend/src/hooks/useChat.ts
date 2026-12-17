@@ -10,7 +10,6 @@ import {
   loadChatMessages,
   saveChatMessages,
   toHistoryPayload,
-  trimMessages,
   type ChatMessageItem,
 } from "@/lib/chat";
 import { sendChat } from "@/services/chat";
@@ -35,10 +34,9 @@ export function useChat(locale: string) {
   const failedRequestRef = useRef<FailedRequest | null>(null);
 
   const applyMessages = useCallback((next: ChatMessageItem[]) => {
-    const trimmed = trimMessages(next);
-    messagesRef.current = trimmed;
-    setMessages(trimmed);
-    saveChatMessages(trimmed);
+    messagesRef.current = next;
+    setMessages(next);
+    saveChatMessages(next);
   }, []);
 
   // Khởi tạo phiên trình duyệt: không có session cookie → xoá lịch sử cũ.
