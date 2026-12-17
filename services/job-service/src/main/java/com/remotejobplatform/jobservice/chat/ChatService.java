@@ -168,15 +168,16 @@ public class ChatService {
 
     private String describeJob(String language, JobContext job) {
         String salary = promptBuilder.formatSalary(job, language);
-        String location = job.location() == null || job.location().isBlank() ? "" : job.location();
+        String jobType = promptBuilder.formatJobType(job.jobType());
+        String location = promptBuilder.displayLocation(job.location());
         if ("en".equals(language)) {
             String line = "- " + job.title() + " at " + promptBuilder.nullToEmpty(job.company())
-                    + " — salary: " + salary;
-            return location.isBlank() ? line : line + ", location: " + location;
+                    + " — salary: " + salary + ", type: " + jobType;
+            return location == null ? line : line + ", location: " + location;
         }
         String line = "- " + job.title() + " tại " + promptBuilder.nullToEmpty(job.company())
-                + ", lương " + salary;
-        return location.isBlank() ? line : line + ", địa điểm " + location;
+                + ", lương " + salary + ", hình thức " + jobType;
+        return location == null ? line : line + ", địa điểm " + location;
     }
 
     private String noJobsAnswer(String language) {

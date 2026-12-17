@@ -451,3 +451,14 @@
 - Bảo mật local-only: chỉ Admin, không log key, validate base URL http/https; chưa deploy VPS nên
   chưa siết SSRF/allowlist/audit; cần bổ sung nếu mở public. Model ngoài thật chưa test với key thật
   (integration test dùng mock HTTP server; Ollama thật đã test qua Admin UI).
+
+## D-050 — Không dùng "địa điểm Remote" trong câu trả lời
+- Mọi job trên Remote Job Platform mặc định là remote, nên "địa điểm Remote" là thông tin vô nghĩa.
+- `ChatPromptBuilder` bỏ dòng `Location/Địa điểm` khi location là generic (`Remote`, `Remote 100%`,
+  `Anywhere`, `Toàn cầu`, ...); vẫn giữ location nếu là thành phố/quốc gia cụ thể; với job remote generic
+  thì hiển thị `Múi giờ/Timezone` thay vào đó và luôn có `Hình thức/Type` (Full-time, Part-time, ...).
+- Prompt LOCAL/EXTERNAL thêm rule: không mô tả location là "Remote"/"remote"; luôn nêu hình thức làm việc,
+  chỉ nêu địa điểm khi cụ thể.
+- Fallback summary `ChatService` cũng đổi sang `hình thức Full-time` (thay vì `địa điểm Remote`) và chỉ
+  thêm địa điểm khi là thành phố/quốc gia cụ thể.
+- Bổ sung test cho context/fallback/prompt; kiểm chứng thật với câu hỏi job Python lương cao nhất.

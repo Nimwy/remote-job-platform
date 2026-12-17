@@ -268,10 +268,12 @@ cd services/job-service && ./mvnw test
 ```
 
 - `ChatPromptBuilderTest`: mapping provider → LOCAL/EXTERNAL, common safety rules, external guardrails,
-  comparison add-on, localized job context, không còn tên job/công ty demo trong few-shot.
+  comparison add-on, localized job context, bỏ địa điểm generic `Remote` + giữ địa điểm cụ thể,
+  không còn tên job/công ty demo trong few-shot.
 - `ChatQueryAnalyzerTest`: normalize tiếng Việt không dấu, intent so sánh vi/en, tách phía, phrase boundary.
 - `ChatServiceTest`: chọn prompt profile theo provider, comparison add-on theo intent, sanitizer raw field/
-  bullet field-label/prompt leak, fallback khi provider lỗi.
+  bullet field-label/prompt leak, fallback dùng hình thức làm việc thay vì địa điểm Remote,
+  fallback khi provider lỗi.
 - `ChatRetrievalIntegrationTest`: job public, loại pending/expired/blocked, category/salary/tag/keyword,
   sort lương cao/thấp, exact job comparison, tách phía Java/Python, location có dấu, không tăng views.
 - `ChatSettingsCryptoTest`: AES-GCM encrypt/decrypt nonce ngẫu nhiên, thiếu/sai key, tampered ciphertext.

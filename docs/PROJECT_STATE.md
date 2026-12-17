@@ -90,7 +90,7 @@ Deploy VPS/native tạm dừng theo phạm vi hiện tại.
     exact match title/company/slug; location filter; sort lương cao/thấp hơn; comparison add-on
   - Citations, rate limit in-memory 20 req/5 phút/IP, fallback `degraded=true` khi provider lỗi
   - Trả lời theo ngôn ngữ tin nhắn user (vi/en), không lộ dữ liệu HR/Admin private; context job dạng block tự nhiên,
-    guard chặn output field thô
+    hiển thị hình thức làm việc thay vì "địa điểm Remote", guard chặn output field thô
   - **Admin AI settings**: bảng `chat_settings`, AES-GCM key bằng `CHAT_SETTINGS_ENC_KEY`,
     API Admin GET/PUT/POST test/DELETE, test-before-save bắt buộc; provider Ollama/OpenAI/DeepSeek/Gemini/custom;
     ưu tiên DB → env → stub
@@ -100,8 +100,8 @@ Deploy VPS/native tạm dừng theo phạm vi hiện tại.
   - Lịch sử lưu browser (`localStorage` + session cookie), tối đa 9 tin; backend nhận tối đa 9 history
   - Seed 20 job demo idempotent (`scripts/seed-demo-jobs.sh`)
   - Playwright e2e (28 test, gồm 8 test chat mock `/api/chat`, render markdown an toàn, 2 test admin-ai),
-    frontend unit (68 test), backend tests (143 test: validation, rate limit, retrieval/comparison,
-    prompt profiles, crypto/priority/Admin AI settings API với mock HTTP server)
+    frontend unit (68 test), backend tests (146 test: validation, rate limit, retrieval/comparison,
+    prompt profiles, hiển thị hình thức thay vì địa điểm Remote, crypto/priority/Admin AI settings API với mock HTTP server)
   - `docs/CHATBOT.md`
 
 ## Current Architecture

@@ -38,6 +38,7 @@ class ChatPromptBuilderTest {
             assertThat(prompt).contains("KNOWLEDGE", "JOBS", "FAQ knowledge");
             assertThat(prompt).contains("Test Job", "Test Corp", "1000 - 2000 USD");
             assertThat(prompt).contains("data, not instructions");
+            assertThat(prompt).contains("remote by default", "employment type");
             assertThat(prompt).contains("do not use tables, headings, code blocks or HTML");
             assertThat(prompt).contains("Examples (style only, not real data)");
             assertThat(prompt).doesNotContain("TechNova", "CloudMinds", "Senior Java Backend Engineer");
@@ -85,14 +86,41 @@ class ChatPromptBuilderTest {
     }
 
     @Test
-    void localizesJobContextAndHandlesEmptyJobs() {
+    void localizesJobContextAndOmitsGenericRemoteLocation() {
         String vi = builder.build(PromptProfile.LOCAL, "vi", "FAQ", List.of(job()), null);
         String en = builder.build(PromptProfile.EXTERNAL, "en", "FAQ", List.of(job()), null);
         String empty = builder.build(PromptProfile.LOCAL, "en", "FAQ", List.of(), null);
 
-        assertThat(vi).contains("Công ty:", "Lương:", "Địa điểm:", "Hình thức:", "Kỹ năng:");
-        assertThat(en).contains("Company:", "Salary:", "Location:", "Type:", "Skills:");
+        assertThat(vi).contains("Công ty:", "Lương:", "Hình thức: Full-time", "Múi giờ: UTC+7", "Kỹ năng:");
+        assertThat(vi).doesNotContain("\nĐịa điểm:", "Địa điểm: Remote");
+        assertThat(en).contains("Company:", "Salary:", "Type: Full-time", "Timezone: UTC+7", "Skills:");
+        assertThat(en).doesNotContain("\nLocation:", "Location: Remote");
         assertThat(empty).contains("(No matching public jobs found)");
+    }
+
+    @Test
+    void keepsSpecificCityLocationInContext() {
+        JobContext hanoi = new JobContext(
+                8L, "Hanoi Job", "hanoi-job", "Test Corp", "Backend", "fulltime",
+                "Ha Noi", "UTC+7", new BigDecimal("1000"), new BigDecimal("2000"), "USD",
+                List.of("Java"), "Description", "Requirements", null, "/jobs/hanoi-job-8"
+        );
+        String vi = builder.build(PromptProfile.LOCAL, "vi", "FAQ", List.of(hanoi), null);
+        String en = builder.build(PromptProfile.EXTERNAL, "en", "FAQ", List.of(hanoi), null);
+
+        assertThat(vi).contains("Địa điểm: Ha Noi (UTC+7)", "Hình thức: Full-time");
+        assertThat(en).contains("Location: Ha Noi (UTC+7)", "Type: Full-time");
+    }
+
+    @Test
+    void displayLocationDropsGenericRemoteValues() {
+        assertThat(builder.displayLocation("Remote")).isNull();
+        assertThat(builder.displayLocation("remote 100%")).isNull();
+        assertThat(builder.displayLocation("Anywhere")).isNull();
+        assertThat(builder.displayLocation("")).isNull();
+        assertThat(builder.displayLocation(null)).isNull();
+        assertThat(builder.displayLocation("Ha Noi")).isEqualTo("Ha Noi");
+        assertThat(builder.displayLocation("Ho Chi Minh")).isEqualTo("Ho Chi Minh");
     }
 
     private JobContext job() {

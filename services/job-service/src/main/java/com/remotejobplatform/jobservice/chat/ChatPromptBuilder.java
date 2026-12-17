@@ -75,24 +75,27 @@ public class ChatPromptBuilder {
                 - Do NOT copy the JOBS format. Never output internal ids, database field names,
                   pipe-separated rows, section names, raw URLs, or field dumps such as
                   "Company: ...", "Salary: ...", "Location: ...". Use natural sentences and mention
-                  only what matters: job title, company, salary, location, key skills.
+                  only what matters: job title, company, salary, employment type, key skills.
+                - All jobs on this platform are remote by default. NEVER describe a job's location as
+                  "Remote" or "remote". Mention the employment type (Full-time, Part-time, Freelance,
+                  Contract) instead; only mention location when it is a specific city or country.
                 - Use **bold** and bullets only; do not use tables, headings, code blocks or HTML.
                 - Do not include URLs; source links are displayed separately by the interface.
                 - If the user asks for a ranking (for example highest or lowest salary), JOBS is
                   already ordered for that question: use the first matching job(s) and state title,
-                  company, salary and location when relevant.
+                  company, salary, employment type and (only if specific) location when relevant.
                 - Previous assistant messages with old raw formatting are not examples to copy.
                 - When the user's language is English, answer in English; otherwise answer in Vietnamese.
 
                 Examples (style only, not real data):
                 User: Tìm việc Java remote
                 Assistant: Hiện có một số vị trí Java remote đang tuyển. Bạn có thể xem tên vị trí,
-                công ty và mức lương trong các tin bên dưới; nếu muốn tôi có thể lọc thêm theo địa
-                điểm hoặc mức lương.
+                công ty, hình thức làm việc và mức lương trong các tin bên dưới; nếu muốn tôi có thể
+                lọc thêm theo hình thức làm việc hoặc mức lương.
                 User: Find remote React jobs
                 Assistant: There are some remote React roles available. Check the job titles,
-                companies and salary ranges in the listings below; let me know if you want to filter
-                by location or salary.
+                companies, employment types and salary ranges in the listings below; let me know if
+                you want to filter by employment type or salary.
                 """.formatted(languageName);
     }
 
@@ -117,13 +120,16 @@ public class ChatPromptBuilder {
                   names, raw URLs, or field dumps such as "Company: ...", "Salary: ...",
                   "Location: ...". Use natural sentences. Do not say "as an AI" or mention
                   internal context sections.
+                - All jobs on this platform are remote by default. NEVER describe a job's location as
+                  "Remote" or "remote". Mention the employment type (Full-time, Part-time, Freelance,
+                  Contract) instead; only mention location when it is a specific city or country.
                 - Answer the user's exact question directly and naturally, like a helpful human
                   advisor. Reply in 1-3 short paragraphs or at most 3 concise bullet points.
                 - Use **bold** and bullets only; do not use tables, headings, code blocks or HTML.
                 - Do not include URLs; source links are displayed separately by the interface.
                 - When the user asks for a ranking (for example highest or lowest salary), JOBS is
                   already ordered for that question: use the first matching job(s) and state title,
-                  company, salary and location when relevant.
+                  company, salary, employment type and (only if specific) location when relevant.
                 - Previous assistant messages in the conversation may use old raw formatting; ignore
                   that formatting and follow these rules.
                 - Answer in the language of the latest user message (English or Vietnamese).
@@ -131,12 +137,12 @@ public class ChatPromptBuilder {
                 Examples (style only, not real data):
                 User: Tìm việc Java remote
                 Assistant: Hiện có một số vị trí Java remote đang tuyển. Bạn có thể xem tên vị trí,
-                công ty và mức lương trong các tin bên dưới; nếu muốn tôi có thể lọc thêm theo địa
-                điểm hoặc mức lương.
+                công ty, hình thức làm việc và mức lương trong các tin bên dưới; nếu muốn tôi có thể
+                lọc thêm theo hình thức làm việc hoặc mức lương.
                 User: Find remote React jobs
                 Assistant: There are some remote React roles available. Check the job titles,
-                companies and salary ranges in the listings below; let me know if you want to filter
-                by location or salary.
+                companies, employment types and salary ranges in the listings below; let me know if
+                you want to filter by employment type or salary.
                 """.formatted(languageName, languageName);
     }
 
@@ -147,7 +153,7 @@ public class ChatPromptBuilder {
                 return """
                         Comparison rules:
                         - Compare only the jobs present in JOBS; use the first jobs listed.
-                        - Give a short natural comparison covering salary, location, type and key skills/requirements.
+                        - Give a short natural comparison covering salary, employment type, key skills/requirements and (only if specific) location.
                         - Mention similarities/differences and trade-offs; suggest only based on the user's criteria.
                         - If one requested job is missing from JOBS, say it was not found; never invent it.
                         - Use at most 3 short bullets or 2 short paragraphs; no table, no URL.
@@ -156,7 +162,7 @@ public class ChatPromptBuilder {
             return """
                     Quy tắc so sánh:
                     - Chỉ so sánh các job có trong JOBS; dùng các job được liệt kê đầu tiên.
-                    - So sánh ngắn gọn, tự nhiên về lương, địa điểm, hình thức, kỹ năng/yêu cầu chính.
+                    - So sánh ngắn gọn, tự nhiên về lương, hình thức làm việc, kỹ năng/yêu cầu chính và địa điểm (chỉ khi là thành phố/quốc gia cụ thể).
                     - Nêu điểm giống/khác và trade-off; chỉ gợi ý dựa trên tiêu chí người dùng nêu.
                     - Nếu thiếu một job được hỏi trong JOBS thì nói không tìm thấy; không bịa.
                     - Tối đa 3 bullet ngắn hoặc 2 đoạn ngắn; không dùng bảng, không chèn URL.
@@ -166,7 +172,7 @@ public class ChatPromptBuilder {
             return """
                     Comparison rules (strict):
                     - Compare only jobs present in JOBS; never introduce jobs not listed there.
-                    - Address the criteria relevant to the question: salary, location, job type, key skills and experience requirements.
+                    - Address the criteria relevant to the question: salary, employment type, key skills and experience requirements, and (only if specific) location.
                     - State concrete similarities and differences with values from JOBS, explain the trade-offs, and recommend only according to the user's stated priorities (do not invent preferences).
                     - If one of the jobs the user wants to compare is missing from JOBS, explicitly say it was not found; do not assume or invent its details.
                     - Keep the comparison concise: 2-3 short paragraphs or up to 3 bullets; no tables, headings, code blocks or URLs.
@@ -175,7 +181,7 @@ public class ChatPromptBuilder {
         return """
                 Quy tắc so sánh (chặt chẽ):
                 - Chỉ so sánh các job có trong JOBS; không đưa job không có trong danh sách.
-                - Nêu rõ các tiêu chí liên quan: lương, địa điểm, hình thức, kỹ năng và yêu cầu kinh nghiệm.
+                - Nêu rõ các tiêu chí liên quan: lương, hình thức làm việc, kỹ năng và yêu cầu kinh nghiệm; địa điểm chỉ khi là thành phố/quốc gia cụ thể.
                 - Chỉ ra điểm giống/khác bằng số liệu/giá trị lấy từ JOBS, giải thích trade-off và chỉ gợi ý theo ưu tiên người dùng nêu (không tự bịa sở thích).
                 - Nếu thiếu một job người dùng muốn so sánh trong JOBS thì nói rõ không tìm thấy; không suy đoán hay bịa thông tin.
                 - Trả lời ngắn gọn: 2-3 đoạn ngắn hoặc tối đa 3 bullet; không dùng bảng, heading, code block hay URL.
@@ -193,13 +199,17 @@ public class ChatPromptBuilder {
             builder.append(index++).append(". ").append(job.title()).append('\n')
                     .append(en ? "Company: " : "Công ty: ").append(nullToEmpty(job.company())).append('\n')
                     .append(en ? "Salary: " : "Lương: ").append(formatSalary(job, language)).append('\n');
-            String unknown = en ? "Unknown" : "Không xác định";
-            String location = job.location() == null || job.location().isBlank() ? unknown : job.location();
-            if (job.timezone() != null && !job.timezone().isBlank()) {
-                location += " (" + job.timezone() + ")";
+            builder.append(en ? "Type: " : "Hình thức: ").append(formatJobType(job.jobType())).append('\n');
+            String specificLocation = displayLocation(job.location());
+            if (specificLocation != null) {
+                String locationLine = specificLocation;
+                if (job.timezone() != null && !job.timezone().isBlank()) {
+                    locationLine += " (" + job.timezone() + ")";
+                }
+                builder.append(en ? "Location: " : "Địa điểm: ").append(locationLine).append('\n');
+            } else if (job.timezone() != null && !job.timezone().isBlank()) {
+                builder.append(en ? "Timezone: " : "Múi giờ: ").append(job.timezone()).append('\n');
             }
-            builder.append(en ? "Location: " : "Địa điểm: ").append(location).append('\n')
-                    .append(en ? "Type: " : "Hình thức: ").append(formatJobType(job.jobType())).append('\n');
             if (job.tags() != null && !job.tags().isEmpty()) {
                 builder.append(en ? "Skills: " : "Kỹ năng: ").append(String.join(", ", job.tags())).append('\n');
             }
@@ -230,7 +240,28 @@ public class ChatPromptBuilder {
         return value.stripTrailingZeros().toPlainString();
     }
 
-    private String formatJobType(String jobType) {
+    /** Trả về location chỉ khi là địa điểm cụ thể; bỏ qua "Remote"/"Anywhere"/rỗng. */
+    String displayLocation(String location) {
+        if (location == null || location.isBlank()) {
+            return null;
+        }
+        String key = ChatQueryAnalyzer.normalizeKey(location);
+        if (key.isBlank()
+                || key.equals("remote")
+                || key.startsWith("remote ")
+                || key.equals("remote 100")
+                || key.equals("100 remote")
+                || key.equals("anywhere")
+                || key.equals("toan cau")
+                || key.equals("global")
+                || key.equals("khong xac dinh")
+                || key.equals("unknown")) {
+            return null;
+        }
+        return location.trim();
+    }
+
+    String formatJobType(String jobType) {
         if (jobType == null) {
             return "Unknown";
         }

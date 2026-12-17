@@ -224,6 +224,25 @@ class ChatServiceTest {
     }
 
     @Test
+    void fallbackSummaryUsesEmploymentTypeInsteadOfRemoteLocation() {
+        when(retrieval.retrieve(anyString(), anyInt())).thenReturn(List.of(job()));
+        when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn(
+                "id=7 | Test Job | company=Test Corp");
+
+        ChatResponse vi = service.chat(new ChatRequest("Tìm việc", "vi", List.of()));
+        assertThat(vi.answer())
+                .contains("hình thức Full-time", "1000 - 2000 USD")
+                .doesNotContain("địa điểm Remote", "Remote");
+
+        when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn(
+                "id=7 | Test Job | company=Test Corp");
+        ChatResponse en = service.chat(new ChatRequest("Find a job", "en", List.of()));
+        assertThat(en.answer())
+                .contains("type: Full-time", "1000 - 2000 USD")
+                .doesNotContain("location: Remote", "Remote");
+    }
+
+    @Test
     void keepsNaturalAnswerTrimmed() {
         when(retrieval.retrieve(anyString(), anyInt())).thenReturn(List.of(job()));
         when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList()))

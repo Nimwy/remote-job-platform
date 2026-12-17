@@ -106,6 +106,10 @@ Response:
   - Chọn tự động theo provider đang active (`ollama` → LOCAL; còn lại → EXTERNAL).
   - Common rules: trả lời theo ngôn ngữ tin nhắn user, không tiếng Trung; được `**bold**` + bullet;
     tối đa 3 bullet hoặc 2–3 đoạn ngắn; không bảng/heading/code block/HTML/URL.
+  - **Không mô tả địa điểm là "Remote"** vì mọi job trên nền tảng mặc định là remote:
+    context dùng `Hình thức`/`Type` (Full-time, Part-time, Freelance, Contract), bỏ dòng location nếu
+    location là generic (`Remote`, `Anywhere`, ...), chỉ nêu địa điểm khi là thành phố/quốc gia cụ thể;
+    fallback summary cũng hiển thị `hình thức Full-time` thay vì `địa điểm Remote`.
   - Few-shot dùng tên trung tính, không gắn job/công ty demo.
   - Nội dung `knowledge.md`; tối đa `CHAT_MAX_JOBS` (mặc định 5) job public dạng block dễ đọc
     (tên job, công ty, lương, địa điểm, hình thức, kỹ năng, mô tả/yêu cầu rút gọn);
@@ -448,6 +452,8 @@ lỗi test, reset trạng thái khi sửa field và không lộ key.
 - Refresh, mở tab mới, đóng tab/mở lại khi browser còn mở → còn lịch sử; tắt hẳn browser → mất lịch sử.
 - Hỏi `vậy job java nào lương cao nhất` → câu trả lời tự nhiên, có tên job/công ty/lương;
   không xuất hiện `id=`, `company=`, `category=`, `tags=`, `|` hay URL thô.
+- Hỏi `hiện tại những job python nào lương cao nhất` → liệt kê job kèm lương + hình thức
+  (Full-time...), **không** ghi “địa điểm Remote”.
 - Hỏi so sánh:
   - `So sánh Senior Java Backend Engineer và Java Spring Boot Developer` → citations đúng 2 job, so sánh tự nhiên;
   - `So sánh job Java và job Python` → có job từ cả 2 phía;
