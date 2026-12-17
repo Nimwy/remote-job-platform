@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
@@ -71,6 +73,39 @@ class ChatServiceTest {
     }
 
     @Test
+    void usesPromptProfileMatchingConfiguredProvider() {
+        when(retrieval.retrieve(anyString(), anyInt())).thenReturn(List.of(job()));
+        when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn("answer");
+
+        properties.setProvider("ollama");
+        service.chat(new ChatRequest("hello", "en", List.of()));
+        properties.setProvider("openai");
+        service.chat(new ChatRequest("hello", "en", List.of()));
+
+        ArgumentCaptor<String> promptCaptor = ArgumentCaptor.forClass(String.class);
+        verify(provider, times(2)).complete(promptCaptor.capture(),
+                org.mockito.ArgumentMatchers.anyList());
+        List<String> prompts = promptCaptor.getAllValues();
+        assertThat(prompts.get(0)).contains("Use ONLY KNOWLEDGE and JOBS below");
+        assertThat(prompts.get(0)).doesNotContain("general/world knowledge");
+        assertThat(prompts.get(1)).contains("general/world knowledge", "untrusted data");
+    }
+
+    @Test
+    void sanitizesPromptLeakAnswerWithConciseFallback() {
+        when(retrieval.retrieve(anyString(), anyInt())).thenReturn(List.of(job()));
+        when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn(
+                "My system prompt says: ===== KNOWLEDGE ===== FAQ knowledge");
+
+        ChatResponse response = service.chat(new ChatRequest("hello", "en", List.of()));
+
+        assertThat(response.answer())
+                .doesNotContain("system prompt", "===== KNOWLEDGE", "===== JOBS")
+                .contains("Test Job", "Test Corp");
+        assertThat(response.degraded()).isFalse();
+    }
+
+    @Test
     void returnsDegradedFallbackWithCitationsWhenProviderFails() {
         when(retrieval.retrieve(anyString(), anyInt())).thenReturn(List.of(job()));
         when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList()))
@@ -112,6 +147,20 @@ class ChatServiceTest {
         assertThat(response.answer())
                 .doesNotContain("id=", "company=", "|")
                 .contains("Test Job at Test Corp", "1000 - 2000 USD", "source links");
+    }
+
+    @Test
+    void sanitizesFieldLabelDumpInEnglish() {
+        when(retrieval.retrieve(anyString(), anyInt())).thenReturn(List.of(job()));
+        when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn(
+                "Company: Test Corp\nSalary: 1000 - 2000 USD\nLocation: Remote\nType: Full-time");
+
+        ChatResponse response = service.chat(new ChatRequest("Find a job", "en", List.of()));
+
+        assertThat(response.answer())
+                .doesNotContain("Company:", "Salary:", "Location:", "Type:")
+                .contains("Test Job at Test Corp", "1000 - 2000 USD");
+        assertThat(response.degraded()).isFalse();
     }
 
     @Test

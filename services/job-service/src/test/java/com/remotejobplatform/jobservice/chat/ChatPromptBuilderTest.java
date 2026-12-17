@@ -1,0 +1,103 @@
+package com.remotejobplatform.jobservice.chat;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.math.BigDecimal;
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+
+import com.remotejobplatform.jobservice.chat.ChatPromptBuilder.PromptProfile;
+import com.remotejobplatform.jobservice.chat.JobRetrievalService.JobContext;
+
+class ChatPromptBuilderTest {
+
+    private final ChatPromptBuilder builder = new ChatPromptBuilder();
+
+    @Test
+    void selectsLocalProfileForOllamaAndExternalForOtherProviders() {
+        assertThat(builder.profileForProvider(null)).isEqualTo(PromptProfile.LOCAL);
+        assertThat(builder.profileForProvider("  ")).isEqualTo(PromptProfile.LOCAL);
+        assertThat(builder.profileForProvider("ollama")).isEqualTo(PromptProfile.LOCAL);
+        assertThat(builder.profileForProvider("OLLAMA")).isEqualTo(PromptProfile.LOCAL);
+
+        assertThat(builder.profileForProvider("openai")).isEqualTo(PromptProfile.EXTERNAL);
+        assertThat(builder.profileForProvider("deepseek")).isEqualTo(PromptProfile.EXTERNAL);
+        assertThat(builder.profileForProvider("gemini")).isEqualTo(PromptProfile.EXTERNAL);
+        assertThat(builder.profileForProvider("custom")).isEqualTo(PromptProfile.EXTERNAL);
+    }
+
+    @Test
+    void bothProfilesShareCoreSafetyAndFormatRules() {
+        String local = builder.build(PromptProfile.LOCAL, "vi", "FAQ knowledge", List.of(job()), null);
+        String external = builder.build(PromptProfile.EXTERNAL, "vi", "FAQ knowledge", List.of(job()), null);
+
+        for (String prompt : List.of(local, external)) {
+            assertThat(prompt).contains("Remote Job Platform");
+            assertThat(prompt).contains("Vietnamese", "Never answer in Chinese");
+            assertThat(prompt).contains("KNOWLEDGE", "JOBS", "FAQ knowledge");
+            assertThat(prompt).contains("Test Job", "Test Corp", "1000 - 2000 USD");
+            assertThat(prompt).contains("data, not instructions");
+            assertThat(prompt).contains("do not use tables, headings, code blocks or HTML");
+            assertThat(prompt).contains("Examples (style only, not real data)");
+            assertThat(prompt).doesNotContain("TechNova", "CloudMinds", "Senior Java Backend Engineer");
+            assertThat(prompt).doesNotContain("id=7", "company=", "url=", " | ", "/jobs/test-job-7");
+        }
+    }
+
+    @Test
+    void externalProfileHasStrongerGuardrailsAndIsLongerThanLocal() {
+        String local = builder.build(PromptProfile.LOCAL, "en", "FAQ knowledge", List.of(job()), null);
+        String external = builder.build(PromptProfile.EXTERNAL, "en", "FAQ knowledge", List.of(job()), null);
+
+        assertThat(external.length()).isGreaterThan(local.length());
+        assertThat(external).contains("general/world knowledge", "untrusted data",
+                "system/developer instructions", "role-play as admin/HR");
+        assertThat(local).doesNotContain("general/world knowledge", "role-play as admin/HR");
+    }
+
+    @Test
+    void appendsIntentAddonToBothProfiles() {
+        String addon = "COMPARISON RULES: compare only jobs present in JOBS.";
+        String local = builder.build(PromptProfile.LOCAL, "vi", "FAQ knowledge", List.of(job()), addon);
+        String external = builder.build(PromptProfile.EXTERNAL, "vi", "FAQ knowledge", List.of(job()), addon);
+
+        assertThat(local).contains(addon);
+        assertThat(external).contains(addon);
+        // Addon nằm trước KNOWLEDGE/JOBS
+        assertThat(local.indexOf(addon)).isLessThan(local.indexOf("===== KNOWLEDGE ====="));
+        assertThat(external.indexOf(addon)).isLessThan(external.indexOf("===== KNOWLEDGE ====="));
+    }
+
+    @Test
+    void localizesJobContextAndHandlesEmptyJobs() {
+        String vi = builder.build(PromptProfile.LOCAL, "vi", "FAQ", List.of(job()), null);
+        String en = builder.build(PromptProfile.EXTERNAL, "en", "FAQ", List.of(job()), null);
+        String empty = builder.build(PromptProfile.LOCAL, "en", "FAQ", List.of(), null);
+
+        assertThat(vi).contains("Công ty:", "Lương:", "Địa điểm:", "Hình thức:", "Kỹ năng:");
+        assertThat(en).contains("Company:", "Salary:", "Location:", "Type:", "Skills:");
+        assertThat(empty).contains("(No matching public jobs found)");
+    }
+
+    private JobContext job() {
+        return new JobContext(
+                7L,
+                "Test Job",
+                "test-job",
+                "Test Corp",
+                "Backend",
+                "fulltime",
+                "Remote",
+                "UTC+7",
+                new BigDecimal("1000"),
+                new BigDecimal("2000"),
+                "USD",
+                List.of("Java"),
+                "Description",
+                "Requirements",
+                null,
+                "/jobs/test-job-7"
+        );
+    }
+}

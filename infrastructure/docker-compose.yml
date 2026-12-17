@@ -63,6 +63,7 @@ services:
       AUTH_SERVICE_JWKS_URL: http://auth-service:8081/api/auth/jwks
       VISITOR_COOKIE_SECURE: "false"
       CHAT_ENABLED: ${CHAT_ENABLED:-true}
+      CHAT_PROVIDER: ${CHAT_PROVIDER:-ollama}
       CHAT_BASE_URL: ${CHAT_BASE_URL:-http://host.docker.internal:11434/v1}
       CHAT_API_KEY: ${CHAT_API_KEY:-ollama}
       CHAT_MODEL: ${CHAT_MODEL:-qwen2.5:3b}

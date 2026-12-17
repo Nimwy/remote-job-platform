@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component;
 public class ChatProperties {
 
     private boolean enabled = false;
+    private String provider = "ollama";
     private String baseUrl = "http://localhost:11434/v1";
     private String apiKey = "";
     private String model = "qwen2.5:3b";
@@ -23,6 +24,14 @@ public class ChatProperties {
 
     public void setEnabled(boolean enabled) {
         this.enabled = enabled;
+    }
+
+    public String getProvider() {
+        return provider;
+    }
+
+    public void setProvider(String provider) {
+        this.provider = provider;
     }
 
     public String getBaseUrl() {
