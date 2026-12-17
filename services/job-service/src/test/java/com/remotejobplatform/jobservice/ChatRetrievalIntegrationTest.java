@@ -152,6 +152,32 @@ class ChatRetrievalIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void detailedRetrievalReturnsPublicDetailWithContactsAndSkipsHiddenIds() {
+        Long reactId = jdbcTemplate.queryForObject(
+                "SELECT id FROM jobs WHERE slug = 'react-developer'", Long.class);
+        Long pendingId = jdbcTemplate.queryForObject(
+                "SELECT id FROM jobs WHERE slug = 'pending-job'", Long.class);
+        Integer before = jdbcTemplate.queryForObject(
+                "SELECT views FROM jobs WHERE id = ?", Integer.class, reactId);
+
+        List<JobContext> detail = retrievalService.retrieveDetailedByIds(
+                List.of(reactId, pendingId, 999999L), 5);
+
+        assertThat(detail).hasSize(1);
+        JobContext react = detail.getFirst();
+        assertThat(react.slug()).isEqualTo("react-developer");
+        assertThat(react.contacts()).anyMatch(contact ->
+                contact.channel().equals("email") && contact.value().equals("hr@example.com"));
+        assertThat(retrievalService.retrieveDetailedFromText("React Developer tại Corp", 5))
+                .extracting(JobContext::slug)
+                .containsExactly("react-developer");
+
+        Integer after = jdbcTemplate.queryForObject(
+                "SELECT views FROM jobs WHERE id = ?", Integer.class, reactId);
+        assertThat(after).isEqualTo(before);
+    }
+
+    @Test
     void retrievingDoesNotIncrementViews() {
         Integer before = jdbcTemplate.queryForObject(
                 "SELECT views FROM jobs WHERE slug = 'java-developer'", Integer.class);

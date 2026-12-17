@@ -37,6 +37,19 @@ class ChatRequestValidationTest {
     }
 
     @Test
+    void rejectsMoreThanFiveCitationsInHistoryMessage() {
+        List<ChatRequest.HistoryCitation> citations = new ArrayList<>();
+        for (int i = 0; i < 6; i++) {
+            citations.add(new ChatRequest.HistoryCitation((long) i + 1, "Job", "/jobs/job-" + (i + 1)));
+        }
+        ChatRequest request = new ChatRequest("Xin chào", "vi", List.of(
+                new ChatRequest.HistoryMessage("assistant", "Danh sách", citations)
+        ));
+        assertThat(validator.validate(request))
+                .anyMatch(violation -> violation.getPropertyPath().toString().contains("citations"));
+    }
+
+    @Test
     void rejectsSystemRoleInHistory() {
         ChatRequest request = new ChatRequest(
                 "Xin chào",

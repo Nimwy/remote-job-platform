@@ -43,6 +43,22 @@ class ChatQueryAnalyzerTest {
     }
 
     @Test
+    void detectsFollowUpReferencesAndOrdinals() {
+        assertThat(ChatQueryAnalyzer.isFollowUpReference("job đó yêu cầu gì?")).isTrue();
+        assertThat(ChatQueryAnalyzer.isFollowUpReference("vị trí đầu tiên lương bao nhiêu")).isTrue();
+        assertThat(ChatQueryAnalyzer.isFollowUpReference("cho tôi link job thứ 2")).isTrue();
+        assertThat(ChatQueryAnalyzer.isFollowUpReference("what are the requirements of that job?")).isTrue();
+        assertThat(ChatQueryAnalyzer.isFollowUpReference("the second job sounds good")).isTrue();
+        assertThat(ChatQueryAnalyzer.isFollowUpReference("Tìm việc Java remote")).isFalse();
+        assertThat(ChatQueryAnalyzer.isFollowUpReference("So sánh job Java và job Python")).isFalse();
+
+        assertThat(ChatQueryAnalyzer.referenceOrdinal("job đầu tiên yêu cầu gì?")).isZero();
+        assertThat(ChatQueryAnalyzer.referenceOrdinal("cho tôi link job thứ 2")).isEqualTo(1);
+        assertThat(ChatQueryAnalyzer.referenceOrdinal("the third job please")).isEqualTo(2);
+        assertThat(ChatQueryAnalyzer.referenceOrdinal("job đó yêu cầu gì?")).isNull();
+    }
+
+    @Test
     void containsPhraseMatchesWholeWordsOnly() {
         assertThat(ChatQueryAnalyzer.containsPhrase("tim viec java remote", "java")).isTrue();
         assertThat(ChatQueryAnalyzer.containsPhrase("find javascript jobs", "java")).isFalse();

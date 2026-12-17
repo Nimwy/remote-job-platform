@@ -119,6 +119,9 @@ export function toHistoryPayload(messages: ChatMessageItem[]): ChatHistoryMessag
   return trimMessages(messages).map((message) => ({
     role: message.role,
     content: message.content,
+    ...(message.role === "assistant" && message.citations && message.citations.length > 0
+      ? { citations: message.citations.slice(0, 5) }
+      : {}),
   }));
 }
 

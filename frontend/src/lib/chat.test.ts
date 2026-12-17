@@ -64,6 +64,27 @@ describe("chat persistence helpers", () => {
     expect(payload[0]).not.toHaveProperty("citations");
   });
 
+  it("includes assistant citations in history payload and caps them at 5", () => {
+    const items: ChatMessageItem[] = [
+      { id: "u1", role: "user", content: "Tìm Java" },
+      {
+        id: "a1",
+        role: "assistant",
+        content: "Có job Java",
+        citations: Array.from({ length: 7 }, (_, index) => ({
+          id: index + 1,
+          title: `Job ${index + 1}`,
+          url: `/jobs/job-${index + 1}`,
+        })),
+      },
+    ];
+    const payload = toHistoryPayload(items);
+    expect(payload[0]).toEqual({ role: "user", content: "Tìm Java" });
+    expect(payload[1].role).toBe("assistant");
+    expect(payload[1].citations).toHaveLength(5);
+    expect(payload[1].citations?.[0]).toEqual({ id: 1, title: "Job 1", url: "/jobs/job-1" });
+  });
+
   it("hides on private and auth routes", () => {
     expect(isChatHiddenPath("/login")).toBe(true);
     expect(isChatHiddenPath("/register")).toBe(true);

@@ -50,11 +50,23 @@ public class ChatService {
         String language = ChatLanguageDetector.detect(request.message(), request.locale());
         List<Message> history = buildHistory(request);
 
+        boolean followUp = ChatQueryAnalyzer.isFollowUpReference(request.message());
         List<JobContext> jobs = List.of();
-        try {
-            jobs = retrievalService.retrieve(request.message(), properties.getMaxJobs());
-        } catch (RuntimeException ex) {
-            log.warn("Job retrieval failed: {}", ex.getMessage());
+        if (followUp) {
+            try {
+                jobs = resolveReferencedJobs(request, properties.getMaxJobs());
+                if (jobs.isEmpty()) {
+                    jobs = retrievalService.retrieveDetailedFromText(request.message(), properties.getMaxJobs());
+                }
+            } catch (RuntimeException ex) {
+                log.warn("Follow-up job retrieval failed: {}", ex.getMessage());
+            }
+        } else {
+            try {
+                jobs = retrievalService.retrieve(request.message(), properties.getMaxJobs());
+            } catch (RuntimeException ex) {
+                log.warn("Job retrieval failed: {}", ex.getMessage());
+            }
         }
 
         List<Citation> citations = jobs.stream()
@@ -72,9 +84,14 @@ public class ChatService {
                 ? providerConfig.provider()
                 : properties.getProvider();
         PromptProfile profile = promptBuilder.profileForProvider(activeProvider);
-        String intentAddon = ChatQueryAnalyzer.isComparison(request.message())
-                ? promptBuilder.comparisonAddon(profile, language)
-                : null;
+        List<String> addons = new ArrayList<>();
+        if (ChatQueryAnalyzer.isComparison(request.message())) {
+            addons.add(promptBuilder.comparisonAddon(profile, language));
+        }
+        if (followUp) {
+            addons.add(promptBuilder.followUpAddon(profile, language));
+        }
+        String intentAddon = addons.isEmpty() ? null : String.join("\n\n", addons);
         String systemPrompt = promptBuilder.build(
                 profile,
                 language,
@@ -106,6 +123,43 @@ public class ChatService {
         }
         messages.add(new Message("user", request.message().trim()));
         return messages;
+    }
+
+    private List<JobContext> resolveReferencedJobs(ChatRequest request, int maxJobs) {
+        List<ChatRequest.HistoryMessage> history = request.history();
+        if (history == null || history.isEmpty()) {
+            return List.of();
+        }
+        ChatRequest.HistoryMessage lastAssistant = null;
+        for (int index = history.size() - 1; index >= 0; index--) {
+            ChatRequest.HistoryMessage message = history.get(index);
+            if ("assistant".equals(message.role())) {
+                lastAssistant = message;
+                break;
+            }
+        }
+        if (lastAssistant == null) {
+            return List.of();
+        }
+        List<ChatRequest.HistoryCitation> citations = lastAssistant.citations();
+        if (citations != null && !citations.isEmpty()) {
+            List<Long> ids = citations.stream()
+                    .map(ChatRequest.HistoryCitation::id)
+                    .filter(id -> id != null && id > 0)
+                    .distinct()
+                    .toList();
+            if (!ids.isEmpty()) {
+                Integer ordinal = ChatQueryAnalyzer.referenceOrdinal(request.message());
+                if (ordinal != null) {
+                    if (ordinal < 0 || ordinal >= ids.size()) {
+                        return List.of();
+                    }
+                    ids = List.of(ids.get(ordinal));
+                }
+                return retrievalService.retrieveDetailedByIds(ids, maxJobs);
+            }
+        }
+        return retrievalService.retrieveDetailedFromText(lastAssistant.content(), maxJobs);
     }
 
     private String sanitizeAnswer(String rawAnswer, String language, List<JobContext> jobs) {

@@ -153,6 +153,76 @@ class ChatServiceTest {
     }
 
     @Test
+    void resolvesFollowUpFromLatestAssistantCitations() {
+        when(retrieval.retrieveDetailedByIds(List.of(7L), 5)).thenReturn(List.of(job()));
+        when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn("Yêu cầu: Java");
+
+        ChatRequest request = new ChatRequest("job đó yêu cầu gì?", "vi", List.of(
+                new ChatRequest.HistoryMessage("user", "Tìm Java"),
+                new ChatRequest.HistoryMessage("assistant", "Có job phù hợp", List.of(
+                        new ChatRequest.HistoryCitation(7L, "Test Job", "/jobs/test-job-7")))
+        ));
+        ChatResponse response = service.chat(request);
+
+        verify(retrieval).retrieveDetailedByIds(List.of(7L), 5);
+        verify(retrieval, org.mockito.Mockito.never()).retrieve(anyString(), anyInt());
+        ArgumentCaptor<String> promptCaptor = ArgumentCaptor.forClass(String.class);
+        verify(provider).complete(promptCaptor.capture(), org.mockito.ArgumentMatchers.anyList());
+        assertThat(promptCaptor.getValue()).contains("Quy tắc câu hỏi tiếp nối");
+        assertThat(response.citations()).hasSize(1);
+        assertThat(response.answer()).isEqualTo("Yêu cầu: Java");
+    }
+
+    @Test
+    void resolvesOrdinalFollowUpToSelectedCitation() {
+        when(retrieval.retrieveDetailedByIds(List.of(8L), 5)).thenReturn(List.of(job(8L)));
+        when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn("Trả lời job 2");
+
+        ChatRequest request = new ChatRequest("cho tôi link job thứ 2", "vi", List.of(
+                new ChatRequest.HistoryMessage("assistant", "Danh sách", List.of(
+                        new ChatRequest.HistoryCitation(7L, "Test Job", "/jobs/test-job-7"),
+                        new ChatRequest.HistoryCitation(8L, "Second Job", "/jobs/second-job-8")))
+        ));
+        ChatResponse response = service.chat(request);
+
+        verify(retrieval).retrieveDetailedByIds(List.of(8L), 5);
+        assertThat(response.citations()).hasSize(1);
+        assertThat(response.citations().getFirst().id()).isEqualTo(8L);
+    }
+
+    @Test
+    void fallsBackToHistoryTextWhenCitationsAreMissing() {
+        when(retrieval.retrieveDetailedFromText("AI/LLM Engineer tại DataForge", 5))
+                .thenReturn(List.of(job()));
+        when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn("Chi tiết job");
+
+        ChatRequest request = new ChatRequest("job đó yêu cầu gì?", "vi", List.of(
+                new ChatRequest.HistoryMessage("assistant", "AI/LLM Engineer tại DataForge")
+        ));
+        ChatResponse response = service.chat(request);
+
+        verify(retrieval).retrieveDetailedFromText("AI/LLM Engineer tại DataForge", 5);
+        assertThat(response.citations()).hasSize(1);
+    }
+
+    @Test
+    void unresolvedFollowUpDoesNotReturnUnrelatedJobs() {
+        when(retrieval.retrieveDetailedByIds(List.of(999L), 5)).thenReturn(List.of());
+        when(retrieval.retrieveDetailedFromText(anyString(), anyInt())).thenReturn(List.of());
+        when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList()))
+                .thenReturn("Mình chưa rõ bạn muốn hỏi job nào.");
+
+        ChatRequest request = new ChatRequest("job đó yêu cầu gì?", "vi", List.of(
+                new ChatRequest.HistoryMessage("assistant", "Danh sách", List.of(
+                        new ChatRequest.HistoryCitation(999L, "Hidden", "/jobs/hidden-999")))
+        ));
+        ChatResponse response = service.chat(request);
+
+        verify(retrieval, org.mockito.Mockito.never()).retrieve(anyString(), anyInt());
+        assertThat(response.citations()).isEmpty();
+    }
+
+    @Test
     void returnsDegradedFallbackWithCitationsWhenProviderFails() {
         when(retrieval.retrieve(anyString(), anyInt())).thenReturn(List.of(job()));
         when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList()))
@@ -265,10 +335,14 @@ class ChatServiceTest {
     }
 
     private JobContext job() {
+        return job(7L);
+    }
+
+    private JobContext job(long id) {
         return new JobContext(
-                7L,
-                "Test Job",
-                "test-job",
+                id,
+                id == 7L ? "Test Job" : "Second Job",
+                id == 7L ? "test-job" : "second-job",
                 "Test Corp",
                 "Backend",
                 "fulltime",
@@ -281,7 +355,7 @@ class ChatServiceTest {
                 "Description",
                 "Requirements",
                 null,
-                "/jobs/test-job-7"
+                "/jobs/" + (id == 7L ? "test-job-7" : "second-job-8")
         );
     }
 }

@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 
 import com.remotejobplatform.jobservice.chat.ChatPromptBuilder.PromptProfile;
 import com.remotejobplatform.jobservice.chat.JobRetrievalService.JobContext;
+import com.remotejobplatform.jobservice.dto.ContactInfo;
 
 class ChatPromptBuilderTest {
 
@@ -83,6 +84,32 @@ class ChatPromptBuilderTest {
         assertThat(externalEn).contains("Comparison rules (strict)", "trade-offs",
                 "do not assume or invent");
         assertThat(externalEn.length()).isGreaterThan(localEn.length());
+    }
+
+    @Test
+    void followUpAddonCoversDetailContactsAndLinks() {
+        String localVi = builder.followUpAddon(PromptProfile.LOCAL, "vi");
+        String externalEn = builder.followUpAddon(PromptProfile.EXTERNAL, "en");
+
+        assertThat(localVi).contains("Quy tắc câu hỏi tiếp nối", "kênh liên hệ HR công khai", "không chèn URL raw");
+        assertThat(externalEn).contains("Follow-up rules (strict)", "public HR contacts", "never include raw URLs");
+    }
+
+    @Test
+    void formatsPublicContactsOnlyWhenPresent() {
+        JobContext withContact = new JobContext(
+                8L, "Contact Job", "contact-job", "Test Corp", "Backend", "fulltime",
+                "Ha Noi", "UTC+7", new BigDecimal("1000"), new BigDecimal("2000"), "USD",
+                List.of("Java"), "Description", "Requirements", null, "/jobs/contact-job-8",
+                List.of(new ContactInfo("email", "hr@example.com"))
+        );
+        String vi = builder.build(PromptProfile.LOCAL, "vi", "FAQ", List.of(withContact), null);
+        String en = builder.build(PromptProfile.EXTERNAL, "en", "FAQ", List.of(withContact), null);
+        String withoutContact = builder.build(PromptProfile.LOCAL, "vi", "FAQ", List.of(job()), null);
+
+        assertThat(vi).contains("Liên hệ HR công khai: email: hr@example.com");
+        assertThat(en).contains("Public HR contact: email: hr@example.com");
+        assertThat(withoutContact).doesNotContain("Liên hệ HR công khai");
     }
 
     @Test

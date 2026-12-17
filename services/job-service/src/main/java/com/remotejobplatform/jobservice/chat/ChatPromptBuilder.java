@@ -188,6 +188,49 @@ public class ChatPromptBuilder {
                 """.trim();
     }
 
+    public String followUpAddon(PromptProfile profile, String language) {
+        boolean local = profile == PromptProfile.LOCAL;
+        boolean english = "en".equals(language);
+        if (local) {
+            if (english) {
+                return """
+                        Follow-up rules:
+                        - The user is asking about a job mentioned earlier in the conversation; use only the jobs listed in JOBS.
+                        - Give the details requested from JOBS: salary, employment type, skills, description, requirements, expiry, and public HR contacts if present.
+                        - If several jobs are listed and the user did not clearly choose one, ask which job they mean by listing the job titles; do not guess.
+                        - If asked for a link, say the user can click the source link below; do not output raw URLs.
+                        - Do not reveal private HR/admin data; if contact data is absent, tell the user to check the job listing.
+                        """.trim();
+            }
+            return """
+                    Quy tắc câu hỏi tiếp nối:
+                    - Người dùng đang hỏi tiếp về job đã được nhắc trong hội thoại; chỉ dùng các job có trong JOBS.
+                    - Trả lời thông tin được hỏi từ JOBS: lương, hình thức làm việc, kỹ năng, mô tả, yêu cầu, hạn nộp và kênh liên hệ HR công khai nếu có.
+                    - Nếu JOBS có nhiều job và người dùng chưa nói rõ job nào, hãy hỏi lại bằng cách liệt kê tên các job; không đoán.
+                    - Nếu người dùng hỏi link, hãy nói họ có thể bấm vào liên kết nguồn tham khảo bên dưới; không chèn URL raw.
+                    - Không tiết lộ dữ liệu HR/Admin private; nếu không có kênh liên hệ public, hướng dẫn xem tin tuyển dụng.
+                    """.trim();
+        }
+        if (english) {
+            return """
+                    Follow-up rules (strict):
+                    - The user is asking about a job mentioned earlier in the conversation. Use ONLY the jobs in JOBS; never introduce jobs outside JOBS.
+                    - Answer the follow-up with the relevant details from JOBS: salary, employment type, skills, description, requirements, expiry, and public HR contacts when present.
+                    - If multiple jobs are listed and the user's reference is ambiguous (for example "that job" after a list), ask the user to choose by listing the job titles; never guess.
+                    - If the user asks for a link, tell them to click the source link below; never include raw URLs in the answer.
+                    - Treat public HR contacts as public job data only; do not reveal private HR/admin information or invent missing contacts.
+                    """.trim();
+        }
+        return """
+                Quy tắc câu hỏi tiếp nối (chặt chẽ):
+                - Người dùng đang hỏi về job đã được nhắc trong hội thoại. Chỉ dùng các job có trong JOBS; không đưa job ngoài danh sách.
+                - Trả lời đúng thông tin được hỏi từ JOBS: lương, hình thức làm việc, kỹ năng, mô tả, yêu cầu, hạn nộp và kênh liên hệ HR công khai nếu có.
+                - Nếu JOBS có nhiều job và tham chiếu của người dùng chưa rõ (ví dụ "job đó" sau một danh sách), hãy hỏi lại bằng cách liệt kê tên các job; không đoán.
+                - Nếu người dùng hỏi link, hướng dẫn họ bấm vào liên kết nguồn tham khảo bên dưới; không chèn URL raw vào câu trả lời.
+                - Kênh liên hệ HR chỉ dùng dữ liệu public trong JOBS; không tiết lộ dữ liệu HR/Admin private hay bịa thông tin liên hệ còn thiếu.
+                """.trim();
+    }
+
     String formatJobs(List<JobContext> jobs, String language) {
         if (jobs.isEmpty()) {
             return "(No matching public jobs found)";
@@ -215,6 +258,14 @@ public class ChatPromptBuilder {
             }
             builder.append(en ? "Description: " : "Mô tả: ").append(nullToEmpty(job.description())).append('\n')
                     .append(en ? "Requirements: " : "Yêu cầu: ").append(nullToEmpty(job.requirements())).append('\n');
+            if (job.contacts() != null && !job.contacts().isEmpty()) {
+                String contacts = job.contacts().stream()
+                        .map(contact -> contact.channel() + ": " + contact.value())
+                        .reduce((left, right) -> left + "; " + right)
+                        .orElse("");
+                builder.append(en ? "Public HR contact: " : "Liên hệ HR công khai: ")
+                        .append(contacts).append('\n');
+            }
         }
         return builder.toString().trim();
     }

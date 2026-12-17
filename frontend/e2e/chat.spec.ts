@@ -4,10 +4,16 @@ const CHAT_STORAGE_KEY = "rjp:chat:v1";
 const ANSWER = "Có việc Java Developer tại Test Corp, lương 1000-2000 USD.";
 const CITATION = { id: 6, title: "Java Developer", url: "/jobs/java-developer-6" };
 
+type ChatHistoryPayload = {
+  role: string;
+  content: string;
+  citations?: typeof CITATION[];
+};
+
 type ChatPayload = {
   message: string;
   locale?: string;
-  history?: { role: string; content: string }[];
+  history?: ChatHistoryPayload[];
 };
 
 async function mockChat(page: Page, calls: ChatPayload[] = []) {
@@ -95,6 +101,39 @@ test.describe("Chat widget", () => {
     expect(calls[0].message).toBe("Có việc Java remote không?");
     expect(calls[0].locale).toBe("vi");
     expect(calls[0].history).toEqual([]);
+  });
+
+  test("sends assistant citations in history for follow-up questions", async ({ page }) => {
+    const calls: ChatPayload[] = [];
+    await page.route("**/api/chat", async (route) => {
+      const payload = route.request().postDataJSON() as ChatPayload;
+      calls.push(payload);
+      const followUp = payload.message === "job đó yêu cầu gì?";
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          answer: followUp ? "Yêu cầu: 3 năm Java." : ANSWER,
+          citations: [CITATION],
+          degraded: false,
+        }),
+      });
+    });
+
+    await page.goto("/vi");
+    const dialog = await openChat(page);
+    await sendMessage(dialog, "Tìm Java");
+    await expect(dialog.getByText(ANSWER)).toBeVisible();
+
+    await sendMessage(dialog, "job đó yêu cầu gì?");
+    await expect(dialog.getByText("Yêu cầu: 3 năm Java.")).toBeVisible();
+
+    expect(calls).toHaveLength(2);
+    expect(calls[1].history).toHaveLength(2);
+    const assistantHistory = calls[1].history?.[1];
+    expect(assistantHistory?.role).toBe("assistant");
+    expect(assistantHistory?.citations).toEqual([CITATION]);
+    expect(calls[1].history?.[0]).toEqual({ role: "user", content: "Tìm Java" });
   });
 
   test("minimizes, keeps conversation and Esc closes the panel", async ({ page }) => {

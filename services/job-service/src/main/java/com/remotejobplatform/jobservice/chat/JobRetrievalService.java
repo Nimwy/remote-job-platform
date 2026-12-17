@@ -21,7 +21,9 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.remotejobplatform.jobservice.dto.ContactInfo;
 import com.remotejobplatform.jobservice.entity.Category;
+import com.remotejobplatform.jobservice.entity.HrProfileContact;
 import com.remotejobplatform.jobservice.entity.Job;
 import com.remotejobplatform.jobservice.entity.JobTag;
 import com.remotejobplatform.jobservice.entity.Tag;
@@ -354,11 +356,58 @@ public class JobRetrievalService {
                 .toList();
     }
 
+    /**
+     * Lấy full public detail (mô tả/yêu cầu dài hơn + kênh liên hệ HR public) cho các job ID
+     * được tham chiếu từ citations trong history. ID giả/không public bị bỏ qua.
+     */
+    @Transactional(readOnly = true)
+    public List<JobContext> retrieveDetailedByIds(List<Long> ids, int maxJobs) {
+        if (ids == null || ids.isEmpty()) {
+            return List.of();
+        }
+        int size = Math.max(1, Math.min(maxJobs, 5));
+        List<JobContext> result = new ArrayList<>();
+        Set<Long> seen = new HashSet<>();
+        for (Long id : ids) {
+            if (id == null || !seen.add(id) || result.size() >= size) {
+                continue;
+            }
+            jobRepository.findOne(Specification.allOf(
+                            JobSpecifications.publiclyVisible(Instant.now()),
+                            JobSpecifications.id(id)))
+                    .ifPresent(job -> result.add(toContext(job, true)));
+        }
+        return result;
+    }
+
+    /** Fallback khi history không có citations: tìm job public được nhắc tên trong câu trả lời cũ. */
+    @Transactional(readOnly = true)
+    public List<JobContext> retrieveDetailedFromText(String text, int maxJobs) {
+        if (text == null || text.isBlank()) {
+            return List.of();
+        }
+        String normalized = ChatQueryAnalyzer.normalizeKey(text);
+        return findExplicitlyMentionedJobs(normalized).stream()
+                .limit(Math.max(1, Math.min(maxJobs, 5)))
+                .map(job -> toContext(job, true))
+                .toList();
+    }
+
     private JobContext toContext(Job job) {
+        return toContext(job, false);
+    }
+
+    private JobContext toContext(Job job, boolean detailed) {
         List<String> tags = job.getJobTags().stream()
                 .map(JobTag::getTag)
                 .map(Tag::getName)
                 .toList();
+        List<ContactInfo> contacts = detailed && job.getHrProfile() != null
+                ? job.getHrProfile().getContacts().stream()
+                        .sorted(Comparator.comparing(HrProfileContact::getId))
+                        .map(contact -> new ContactInfo(contact.getChannel(), contact.getValue()))
+                        .toList()
+                : List.of();
         return new JobContext(
                 job.getId(),
                 job.getTitle(),
@@ -372,10 +421,11 @@ public class JobRetrievalService {
                 job.getSalaryMax(),
                 job.getCurrency(),
                 tags,
-                truncate(job.getDescription(), 700),
-                truncate(job.getRequirements(), 500),
+                truncate(job.getDescription(), detailed ? 2000 : 700),
+                truncate(job.getRequirements(), detailed ? 1500 : 500),
                 job.getExpiresAt(),
-                "/jobs/" + job.getSlug() + "-" + job.getId()
+                "/jobs/" + job.getSlug() + "-" + job.getId(),
+                contacts
         );
     }
 
@@ -479,7 +529,17 @@ public class JobRetrievalService {
             String description,
             String requirements,
             Instant expiresAt,
-            String url
+            String url,
+            List<ContactInfo> contacts
     ) {
+        public JobContext(Long id, String title, String slug, String company, String category,
+                          String jobType, String location, String timezone,
+                          BigDecimal salaryMin, BigDecimal salaryMax, String currency,
+                          List<String> tags, String description, String requirements,
+                          Instant expiresAt, String url) {
+            this(id, title, slug, company, category, jobType, location, timezone,
+                    salaryMin, salaryMax, currency, tags, description, requirements,
+                    expiresAt, url, List.of());
+        }
     }
 }
