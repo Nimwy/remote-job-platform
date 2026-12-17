@@ -243,7 +243,8 @@
     "newCategory": "Tên category mới...",
     "newTag": "Tên tag mới...",
     "add": "Thêm",
-    "hidden": "đã ẩn"
+    "hidden": "đã ẩn",
+    "aiSettingsNav": "Cài đặt AI"
   },
   "status": {
     "draft": "Nháp",
@@ -308,7 +309,17 @@
     "http_403": "Không có quyền",
     "http_404": "Không tìm thấy",
     "http_409": "Dữ liệu đã tồn tại",
-    "unknown_error": "Có lỗi xảy ra"
+    "unknown_error": "Có lỗi xảy ra",
+    "chat": {
+      "test_failed": "Không kết nối được tới model đã chọn",
+      "api_key_required": "Vui lòng nhập API key cho provider này",
+      "invalid_base_url": "Base URL phải là URL http/https hợp lệ",
+      "invalid_model": "Model không được để trống",
+      "invalid_provider": "Provider không hợp lệ",
+      "settings_encryption_not_configured": "Server chưa cấu hình CHAT_SETTINGS_ENC_KEY để lưu API key",
+      "settings_encryption_failed": "Không mã hoá được API key",
+      "settings_decryption_failed": "Không giải mã được API key đã lưu"
+    }
   },
   "chat": {
     "open": "Mở trợ lý việc làm",
@@ -330,5 +341,77 @@
     "suggestion1": "Tìm việc Java remote",
     "suggestion2": "Việc nào lương trên 2000 USD?",
     "suggestion3": "Làm sao để liên hệ HR?"
+  },
+  "aiSettings": {
+    "title": "Cài đặt model AI",
+    "subtitle": "Chọn provider, model và API key dùng cho chatbot. Phải kiểm tra kết nối thành công trước khi lưu.",
+    "currentStatus": "Cấu hình đang dùng",
+    "loadError": "Không tải được cấu hình AI",
+    "retry": "Thử lại",
+    "loading": "Đang tải...",
+    "provider": "Provider",
+    "baseUrl": "Base URL",
+    "baseUrlPlaceholder": "https://api.openai.com/v1",
+    "baseUrlHintOllama": "Docker gọi Ollama trên Windows qua IP host (xem docs/CHATBOT.md). Có thể sửa URL nếu cần.",
+    "model": "Model",
+    "modelPlaceholder": "Tên model",
+    "apiKey": "API key",
+    "apiKeyOptionalPlaceholder": "Không bắt buộc cho provider này",
+    "apiKeyRequiredPlaceholder": "Nhập API key",
+    "apiKeyKeepPlaceholder": "Để trống để giữ key đã lưu ({masked})",
+    "apiKeyHint": "Key được lưu mã hoá phía server và không bao giờ trả lại dạng thô. Để trống nếu giữ nguyên provider và muốn dùng key đã lưu.",
+    "enabled": "Bật chatbot",
+    "enabledHint": "Khi tắt, chatbot trả lời bằng trạng thái chưa cấu hình thay vì gọi model.",
+    "testConnection": "Kiểm tra kết nối",
+    "testing": "Đang kiểm tra kết nối...",
+    "testSuccess": "Kết nối thành công ({latency} ms). Bạn có thể lưu cấu hình.",
+    "testRequiredHint": "Hãy kiểm tra kết nối thành công trước khi lưu. Thay đổi provider, URL, model hoặc key sẽ yêu cầu kiểm tra lại.",
+    "save": "Lưu cấu hình",
+    "saving": "Đang lưu...",
+    "saved": "Đã lưu cấu hình AI",
+    "resetEnv": "Khôi phục cấu hình .env",
+    "resetting": "Đang khôi phục...",
+    "resetDone": "Đã xoá cấu hình trong DB và quay lại cấu hình .env",
+    "resetConfirm": "Xoá cấu hình AI trong DB và quay lại cấu hình .env?",
+    "keyMissing": "Cần nhập API key cho provider này trước khi kiểm tra kết nối.",
+    "fieldsRequired": "Vui lòng nhập Base URL và Model.",
+    "source": "Nguồn",
+    "statusModel": "Model",
+    "statusKey": "API key",
+    "statusEnabled": "Trạng thái",
+    "statusUpdated": "Cập nhật lúc",
+    "statusOn": "Đang bật",
+    "statusOff": "Đang tắt",
+    "keyConfiguredMasked": "Đã cấu hình ({masked})",
+    "keyNotConfigured": "Chưa cấu hình",
+    "never": "Mặc định / chưa lưu",
+    "sources": {
+      "db": "DB (Admin lưu)",
+      "env": ".env (fallback)",
+      "stub": "Chưa cấu hình (stub)"
+    },
+    "providers": {
+      "ollama": {
+        "name": "Ollama local",
+        "description": "Model chạy trên máy, không bắt buộc API key."
+      },
+      "openai": {
+        "name": "OpenAI",
+        "description": "API OpenAI chính thức, cần API key."
+      },
+      "deepseek": {
+        "name": "DeepSeek",
+        "description": "API DeepSeek (OpenAI-compatible), cần API key."
+      },
+      "gemini": {
+        "name": "Gemini",
+        "description": "Gemini qua endpoint OpenAI-compatible, cần API key."
+      },
+      "custom": {
+        "name": "Custom OpenAI-compatible",
+        "description": "Server OpenAI-compatible khác; key có thể để trống."
+      }
+    },
+    "connection": "Kết nối model"
   }
 }

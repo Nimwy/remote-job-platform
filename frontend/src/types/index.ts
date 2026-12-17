@@ -130,3 +130,32 @@ export interface ChatResponse {
   citations: ChatCitation[];
   degraded: boolean;
 }
+
+export type ChatProvider = "ollama" | "openai" | "deepseek" | "gemini" | "custom";
+
+export type ChatSettingsSource = "db" | "env" | "stub";
+
+export interface ChatSettingsResponse {
+  provider: ChatProvider;
+  base_url: string;
+  model: string;
+  enabled: boolean;
+  api_key_configured: boolean;
+  api_key_masked: string | null;
+  source: ChatSettingsSource;
+  updated_at: string | null;
+}
+
+export interface ChatSettingsRequest {
+  provider: ChatProvider;
+  base_url: string;
+  model: string;
+  api_key?: string;
+  enabled?: boolean;
+}
+
+export interface ChatSettingsTestResponse {
+  ok: boolean;
+  latency_ms: number;
+  message: string;
+}

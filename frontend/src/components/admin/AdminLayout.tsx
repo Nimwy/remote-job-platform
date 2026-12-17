@@ -74,6 +74,12 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
           <SideLink href="/admin/jobs" label={t("manageJobsNav")} icon="work_history" active={pathname === "/admin/jobs"} />
           <SideLink href="/admin/users" label={t("manageHrNav")} icon="group" active={pathname === "/admin/users"} />
           <SideLink href="/admin/catalog" label={t("catalog")} icon="category" active={pathname === "/admin/catalog"} />
+          <SideLink
+            href="/admin/ai"
+            label={t("aiSettingsNav")}
+            icon="smart_toy"
+            active={pathname === "/admin/ai"}
+          />
         </nav>
 
         <div className="mt-auto flex flex-col gap-4">

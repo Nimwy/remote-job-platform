@@ -243,7 +243,8 @@
     "newCategory": "New category name...",
     "newTag": "New tag name...",
     "add": "Add",
-    "hidden": "hidden"
+    "hidden": "hidden",
+    "aiSettingsNav": "AI settings"
   },
   "status": {
     "draft": "Draft",
@@ -308,7 +309,17 @@
     "http_403": "Permission denied",
     "http_404": "Not found",
     "http_409": "Resource already exists",
-    "unknown_error": "Something went wrong"
+    "unknown_error": "Something went wrong",
+    "chat": {
+      "test_failed": "Could not connect to the selected model",
+      "api_key_required": "Please enter an API key for this provider",
+      "invalid_base_url": "Base URL must be a valid http/https URL",
+      "invalid_model": "Model is required",
+      "invalid_provider": "Invalid provider",
+      "settings_encryption_not_configured": "Server is missing CHAT_SETTINGS_ENC_KEY for storing API keys",
+      "settings_encryption_failed": "Could not encrypt the API key",
+      "settings_decryption_failed": "Could not decrypt the stored API key"
+    }
   },
   "chat": {
     "open": "Open job assistant",
@@ -330,5 +341,77 @@
     "suggestion1": "Find remote Java jobs",
     "suggestion2": "Which jobs pay over 2000 USD?",
     "suggestion3": "How do I contact HR?"
+  },
+  "aiSettings": {
+    "title": "AI model settings",
+    "subtitle": "Choose the provider, model and API key for the chatbot. A successful connection test is required before saving.",
+    "currentStatus": "Current configuration",
+    "loadError": "Could not load AI settings",
+    "retry": "Retry",
+    "loading": "Loading...",
+    "provider": "Provider",
+    "baseUrl": "Base URL",
+    "baseUrlPlaceholder": "https://api.openai.com/v1",
+    "baseUrlHintOllama": "Docker reaches Ollama on Windows through the host IP (see docs/CHATBOT.md). You can edit the URL if needed.",
+    "model": "Model",
+    "modelPlaceholder": "Model name",
+    "apiKey": "API key",
+    "apiKeyOptionalPlaceholder": "Optional for this provider",
+    "apiKeyRequiredPlaceholder": "Enter API key",
+    "apiKeyKeepPlaceholder": "Leave blank to keep saved key ({masked})",
+    "apiKeyHint": "The key is stored encrypted on the server and never returned raw. Leave blank to keep the saved key when the provider is unchanged.",
+    "enabled": "Enable chatbot",
+    "enabledHint": "When disabled, the chatbot returns the not-configured message instead of calling a model.",
+    "testConnection": "Test connection",
+    "testing": "Testing connection...",
+    "testSuccess": "Connection successful ({latency} ms). You can save the configuration.",
+    "testRequiredHint": "Test the connection successfully before saving. Changing provider, URL, model or key requires another test.",
+    "save": "Save configuration",
+    "saving": "Saving...",
+    "saved": "AI configuration saved",
+    "resetEnv": "Reset to .env configuration",
+    "resetting": "Resetting...",
+    "resetDone": "Removed DB configuration and restored .env fallback",
+    "resetConfirm": "Remove the DB AI configuration and fall back to .env?",
+    "keyMissing": "Enter an API key for this provider before testing.",
+    "fieldsRequired": "Please enter Base URL and Model.",
+    "source": "Source",
+    "statusModel": "Model",
+    "statusKey": "API key",
+    "statusEnabled": "Status",
+    "statusUpdated": "Updated at",
+    "statusOn": "Enabled",
+    "statusOff": "Disabled",
+    "keyConfiguredMasked": "Configured ({masked})",
+    "keyNotConfigured": "Not configured",
+    "never": "Default / not saved",
+    "sources": {
+      "db": "Database (Admin saved)",
+      "env": ".env (fallback)",
+      "stub": "Not configured (stub)"
+    },
+    "providers": {
+      "ollama": {
+        "name": "Ollama local",
+        "description": "Local model on this machine; API key optional."
+      },
+      "openai": {
+        "name": "OpenAI",
+        "description": "Official OpenAI API; API key required."
+      },
+      "deepseek": {
+        "name": "DeepSeek",
+        "description": "DeepSeek OpenAI-compatible API; API key required."
+      },
+      "gemini": {
+        "name": "Gemini",
+        "description": "Gemini via OpenAI-compatible endpoint; API key required."
+      },
+      "custom": {
+        "name": "Custom OpenAI-compatible",
+        "description": "Other OpenAI-compatible server; API key optional."
+      }
+    },
+    "connection": "Model connection"
   }
 }
