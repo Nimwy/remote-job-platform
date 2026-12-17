@@ -84,6 +84,15 @@ Deploy VPS/native tạm dừng theo phạm vi hiện tại.
   - `POST /api/chat` trong job-service, provider OpenAI-compatible gọi Ollama Windows
     (`qwen2.5:3b`), stub provider khi `CHAT_ENABLED=false`
   - Retrieval job public theo category/tag/loại hình/lương/keyword/location + `chat/knowledge.md`
+  - **Deterministic query planner** (`ChatQueryPlanner` + `PublicJobQueryService`): multi-filter (category/tag,
+    company, job type, lương min/max, địa điểm), exact title/slug, sort `newest`/`salary_desc`/`salary_asc`,
+    limit `top N`; trả lời deterministic không gọi LLM cho **count** (`bao nhiêu/how many`) và **stats**
+    (theo công ty/hình thức/danh mục/địa điểm/overview); **detail** lấy full public detail + HR contacts
+  - **Company page + public query API**: `GET /api/companies`, `GET /api/companies/{slug}`, filter `company_slug`
+    + sort trên `GET /api/jobs`, `company_slug` trong job list/detail, trang SSR `/[locale]/company/[slug]`
+    (JSON-LD, pagination) và link công ty từ JobCard/job detail
+  - **Follow-up RAG**: frontend gửi `citations` của assistant trong 9 tin history gần nhất; backend verify job public,
+    resolve `job đó / job đầu tiên / job thứ N`, trả full public detail + HR contacts; prompt add-on theo profile
   - **Prompt profiles**: `LOCAL` cho Ollama, `EXTERNAL` cho OpenAI/DeepSeek/Gemini/custom
     (`ChatPromptBuilder`, chọn theo provider; few-shot trung tính; sanitizer chặn raw field/field labels/prompt leak)
   - **Comparison RAG**: `ChatQueryAnalyzer` nhận diện so sánh vi/en, chuẩn hoá không dấu, tách phía;
@@ -100,19 +109,23 @@ Deploy VPS/native tạm dừng theo phạm vi hiện tại.
   - Lịch sử lưu browser (`localStorage` + session cookie) toàn bộ trong phiên; khi gửi request chỉ lấy
     9 tin gần nhất + tin mới; backend nhận tối đa 9 history
   - Seed 20 job demo idempotent (`scripts/seed-demo-jobs.sh`)
-  - Playwright e2e (28 test, gồm 8 test chat mock `/api/chat`, render markdown an toàn, 2 test admin-ai),
-    frontend unit (68 test), backend tests (146 test: validation, rate limit, retrieval/comparison,
-    prompt profiles, hiển thị hình thức thay vì địa điểm Remote, crypto/priority/Admin AI settings API với mock HTTP server)
+  - Playwright e2e (30 test, gồm chat mock `/api/chat`, company page, admin-ai),
+    frontend unit (70 test), backend tests (177 test: validation, rate limit, retrieval/comparison,
+    query planner multi-filter/company/count/stats/sort/detail, follow-up citations, prompt profiles,
+    hiển thị hình thức thay vì địa điểm Remote, crypto/priority/Admin AI settings API với mock HTTP server)
   - `docs/CHATBOT.md`
 
 ## Current Architecture
 Microservices, Monorepo. Auth Service owns users/sessions/contacts; Job Service owns jobs/catalog plus read-only `hr_profiles`/`hr_profile_contacts` projections. Services communicate via internal REST (projection sync) and JWT (JWKS). Frontend Next.js gốc `remote-it-job` có ChatWidget gọi `/api/chat` của Job Service qua rewrite tách
-auth-service/job-service; Admin UI `/admin/ai` quản lý provider AI trong DB; LLM chạy local trên Ollama Windows
-hoặc model ngoài OpenAI/DeepSeek/Gemini/custom; chatbot dùng RAG + comparison intent, không function calling.
+auth-service/job-service; Admin UI `/admin/ai` quản lý provider AI trong DB; chatbot dùng deterministic query planner +
+RAG/follow-up citations + comparison intent (chưa dùng function calling); LLM chạy local trên Ollama Windows
+hoặc model ngoài OpenAI/DeepSeek/Gemini/custom; chatbot dùng deterministic query planner (multi-filter/company/count/
+stats/sort/detail) + follow-up RAG + comparison intent, không function calling.
 
 ## Next Step
-- Chatbot local MVP đã chốt (prompt profiles, comparison RAG, Admin AI settings, test-before-save);
-  tùy chọn polish: streaming, vector retrieval, template deterministic cho thêm intent, function calling sau này.
+- Chatbot local đã có prompt profiles, comparison RAG, Admin AI settings (test-before-save), company page + public
+  job query API, follow-up RAG theo citations và deterministic query planner (multi-filter/company/count/stats/sort/detail).
+  Tiếp theo roadmap: tool calling hybrid cho model ngoài + test thật + docs; tùy chọn streaming/vector retrieval.
 - Thử model ngoài thật (OpenAI/DeepSeek/Gemini) bằng API key người dùng khi có; hiện mới test logic bằng
   mock HTTP server + test Ollama thật qua Admin UI.
 - Tạm dừng deploy VPS/native; tiếp tục chạy local bằng Docker trong phạm vi hiện tại.

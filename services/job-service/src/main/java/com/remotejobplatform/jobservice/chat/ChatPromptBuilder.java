@@ -231,6 +231,43 @@ public class ChatPromptBuilder {
                 """.trim();
     }
 
+    public String detailAddon(PromptProfile profile, String language) {
+        boolean local = profile == PromptProfile.LOCAL;
+        boolean english = "en".equals(language);
+        if (local) {
+            if (english) {
+                return """
+                        Job detail rules:
+                        - Answer only about the job in JOBS; use its full description, requirements, salary, employment type, skills, expiry and public HR contacts if present.
+                        - If asked for a link, tell the user to click the source link below; do not output raw URLs.
+                        - Do not reveal private HR/admin data; if a contact is absent, tell the user to check the job listing.
+                        """.trim();
+            }
+            return """
+                    Quy tắc xem chi tiết job:
+                    - Chỉ trả lời về job có trong JOBS; dùng mô tả, yêu cầu, lương, hình thức làm việc, kỹ năng, hạn nộp và kênh liên hệ HR công khai nếu có.
+                    - Nếu người dùng hỏi link, hướng dẫn họ bấm vào liên kết nguồn tham khảo bên dưới; không chèn URL raw.
+                    - Không tiết lộ dữ liệu HR/Admin private; nếu thiếu kênh liên hệ, hướng dẫn xem tin tuyển dụng.
+                    """.trim();
+        }
+        if (english) {
+            return """
+                    Job detail rules (strict):
+                    - Answer only about the matching job in JOBS using its full description, requirements, salary, employment type, skills, expiry and public HR contacts when present.
+                    - Never introduce jobs outside JOBS or invent missing details/contacts.
+                    - If the user asks for a link, tell them to click the source link below; never include raw URLs in the answer.
+                    - Treat public HR contacts as public job data only; do not reveal private HR/admin information.
+                    """.trim();
+        }
+        return """
+                Quy tắc xem chi tiết job (chặt chẽ):
+                - Chỉ trả lời về job khớp trong JOBS bằng mô tả, yêu cầu, lương, hình thức làm việc, kỹ năng, hạn nộp và kênh liên hệ HR công khai nếu có.
+                - Không đưa job ngoài JOBS hay bịa thông tin/liên hệ còn thiếu.
+                - Nếu người dùng hỏi link, hướng dẫn họ bấm vào liên kết nguồn tham khảo bên dưới; không chèn URL raw vào câu trả lời.
+                - Kênh liên hệ HR chỉ dùng dữ liệu public trong JOBS; không tiết lộ dữ liệu HR/Admin private.
+                """.trim();
+    }
+
     String formatJobs(List<JobContext> jobs, String language) {
         if (jobs.isEmpty()) {
             return "(No matching public jobs found)";

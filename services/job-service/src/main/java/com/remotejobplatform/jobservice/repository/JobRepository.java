@@ -36,6 +36,19 @@ public interface JobRepository extends JpaRepository<Job, Long>, JpaSpecificatio
     List<String> findDistinctLocations();
 
     @Query("""
+            select distinct trim(j.location)
+              from Job j
+             where j.status = :approved
+               and (j.expiresAt is null or j.expiresAt > :now)
+               and j.hrProfile.accountStatus = :active
+               and j.location is not null
+               and trim(j.location) <> ''
+            """)
+    List<String> findDistinctPublicLocations(@Param("approved") JobStatus approved,
+                                             @Param("active") AccountStatus active,
+                                             @Param("now") Instant now);
+
+    @Query("""
             select j.hrProfile.companyName, count(j)
               from Job j
              where j.status = :approved

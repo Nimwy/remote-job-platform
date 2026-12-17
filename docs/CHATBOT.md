@@ -27,8 +27,9 @@ Next.js :3000
                                           │
                                           ├─ ChatRateLimiter (in-memory, 20 req / 5 phút / IP)
                                           ├─ ChatLanguageDetector (vi/en theo tin nhắn user)
-                                          ├─ ChatQueryAnalyzer (so sánh, chuẩn hoá không dấu, tách phía)
-                                          ├─ JobRetrievalService (DB public jobs, exact match, location, salary)
+                                          ├─ ChatQueryAnalyzer (so sánh, follow-up, chuẩn hoá không dấu)
+                                          ├─ ChatQueryPlanner (plan deterministic: multi-filter, company, count/stats, sort, detail)
+                                          ├─ JobRetrievalService + PublicJobQueryService (job public, không tăng views)
                                           ├─ KnowledgeService (chat/knowledge.md)
                                           ├─ ChatPromptBuilder (LOCAL cho Ollama / EXTERNAL cho model ngoài)
                                           ├─ ChatSettingsService + chat_settings DB + AES-GCM key
@@ -46,9 +47,10 @@ Thành phần backend trong
 | `ChatController` | `POST /api/chat`, lấy client IP cho rate limiter |
 | `ChatService` | Dựng prompt + history, gọi provider động, sanitize output, trả citations/fallback |
 | `ChatPromptBuilder` | 2 profile prompt: `LOCAL` (Ollama) và `EXTERNAL` (OpenAI/DeepSeek/Gemini/custom) + add-on so sánh |
-| `ChatQueryAnalyzer` | Chuẩn hoá tiếng Việt không dấu, nhận diện intent so sánh vi/en, tách phía so sánh |
+| `ChatQueryAnalyzer` | Chuẩn hoá tiếng Việt không dấu, nhận diện intent so sánh/follow-up vi/en, tách phía so sánh |
+| `ChatQueryPlanner` | Phân tích câu hỏi thành `ChatQueryPlan` deterministic: multi-filter (category/tag, company, job type, lương min/max, địa điểm, keyword), sort `newest`/`salary_desc`/`salary_asc`, limit `top N`, intent `count`/`stats`/`detail` |
 | `ChatLanguageDetector` | Nhận diện tiếng Việt/Anh theo nội dung tin nhắn; câu mơ hồ fallback `locale` |
-| `JobRetrievalService` | Truy vấn job công khai: category/tag/keyword/type/lương/vị trí, exact title/company/slug, sort theo intent |
+| `JobRetrievalService` | Thực thi plan qua `PublicJobQueryService`: search/count/stats/detail, exact title/slug, follow-up theo citations; không tăng `views` |
 | `KnowledgeService` | Nạp `src/main/resources/chat/knowledge.md` |
 | `ChatRateLimiter` | Fixed-window in-memory theo IP; vượt ngưỡng trả `429 rate_limit_exceeded` |
 | `ChatSettingsService` / `ChatSettingsCrypto` | Lưu/đọc cấu hình provider trong DB, mã hoá API key AES-256-GCM |
@@ -75,7 +77,7 @@ Public endpoint, không cần đăng nhập. Request:
 |---|---|
 | `message` | bắt buộc, tối đa 2.000 ký tự |
 | `locale` | `vi` \| `en`, chỉ dùng fallback khi không nhận diện được ngôn ngữ tin nhắn |
-| `history` | tùy chọn, tối đa **9** message; mỗi message có `role` là `user` hoặc `assistant` (không nhận `system`) và `content` tối đa 2.000 ký tự |
+| `history` | tùy chọn, tối đa **9** message; mỗi message có `role` là `user` hoặc `assistant` (không nhận `system`), `content` tối đa 2.000 ký tự; assistant có thể kèm `citations` tối đa 5 phần tử `{id, title, url}` để hỏi tiếp về job đã nhắc |
 
 Response:
 
@@ -91,6 +93,8 @@ Response:
 
 - `citations`: chỉ gồm job công khai đã dùng làm ngữ cảnh; URL dạng `/jobs/{slug}-{id}`.
 - `degraded: true`: provider lỗi/timeout; trả lời fallback theo ngôn ngữ user và vẫn kèm citations nếu retrieval thành công.
+- Câu hỏi `count`/`stats` trả lời deterministic từ backend (không gọi LLM), `degraded: false`; `count` có thể kèm
+  citations gợi ý, `stats` không kèm citations.
 - Lỗi validate (ví dụ 10 history hoặc role `system`): `422` với envelope lỗi chuẩn.
 - Vượt rate limit: `429` `rate_limit_exceeded`.
 
@@ -124,30 +128,38 @@ Response:
 - Bot không nhận câu hỏi riêng tư của Admin/HR; widget cũng bị ẩn ở các khu vực đó.
 - `history` từ browser là dữ liệu không tin cậy: backend validate role/nội dung/độ dài và luôn tự thêm system prompt, không nhận system prompt từ client.
 
-### Retrieval
+### Retrieval (deterministic query planner)
 
-1. Luôn lọc job public (`JobSpecifications.publiclyVisible`), không tăng `views`.
-2. **Exact match job được nêu tên**: match title/company/slug (đã chuẩn hoá không dấu) trong câu hỏi;
-   phrase dài ưu tiên trước để tránh title ngắn match nhầm bên trong title dài; giữ thứ tự user nhắc.
-   Nếu so sánh và tìm thấy ≥2 job cụ thể → trả đúng các job đó.
-3. **Comparison RAG** khi câu hỏi có intent so sánh (`so sánh`, `so với`, `khác nhau`, `hay`, `vs`,
-   `versus`, `compare`, `which is better`, ...):
-   - tách phía so sánh theo `vs/versus/so với/với/hay/hoặc/or/và/and`;
-   - retrieval từng phía, merge + dedupe, mỗi phía có đại diện.
-4. Khớp category active và/hoặc tag active theo tên/slug (theo biên từ, chuẩn hoá không dấu).
-5. Nếu **không** khớp category/tag: tìm thêm bằng keyword tự do trong title/description (bỏ stopword).
-   Nếu đã khớp tag/category thì không lọc thêm keyword tự do để tránh từ đệm làm rỗng kết quả.
-6. Áp filter loại hình (`fulltime`/`parttime`/`freelance`/`contract`), lương tối thiểu nếu có số tiền,
-   và **location** nhận diện theo dữ liệu job public (`Hà Nội` ↔ `Ha Noi`, alias `hcm`/`sai gon`/`da nang`,
-   bỏ qua location generic như `remote`/`vietnam`).
-7. Nhận diện ý định xếp hạng lương:
-   - “lương cao nhất / cao hơn / highest / top paying / higher” → chỉ lấy job có lương,
-     sort `salary_max` giảm dần (null cuối);
-   - “lương thấp nhất / thấp hơn / lowest / lower” → sort lương tăng dần (null cuối).
-   Job phù hợp nhất vì thế luôn đứng đầu context.
-8. Các câu hỏi khác sắp theo `created_at` giảm dần; giới hạn `CHAT_MAX_JOBS`.
-9. Stopword bao gồm cả từ xếp hạng/so sánh (`cao`, `nhất`, `nào`, `vậy`, `so`, `sánh`, `highest`, `top`, ...)
-   để câu hỏi không bị lọc sai bởi keyword tự do.
+1. Luôn lọc job public qua `PublicJobQueryService` (`approved`, chưa hết hạn, HR `ACTIVE`), **không tăng `views`**.
+2. `ChatQueryPlanner.plan(message, maxJobs)` tạo `ChatQueryPlan` deterministic:
+   - **Multi-filter**: category active + tag active + `jobType` (`fulltime`/`parttime`/`freelance`/`contract`)
+     + lương `salaryMin`/`salaryMax` (hỗ trợ `trên/từ`, `dưới/tối đa/up to`, khoảng `1500-3000`/`từ 1500 đến 3000`)
+     + location khớp dữ liệu job public (`Hà Nội` ↔ `Ha Noi`, alias `hcm`/`sai gon`/`da nang`, bỏ location generic)
+     + **company** khớp tên/slug công ty public (`TechNova`, `Công Ty Việt`) → `companySlug`.
+   - **Keyword fallback**: chỉ dùng khi không khớp category/tag; loại stopword, tên công ty, địa điểm, hình thức,
+     từ khoá count/stats/sort/detail để không lọc rỗng.
+   - **Sort**: `newest` (mặc định), `salary_desc` (lương cao nhất/giảm dần/highest/top paying...),
+     `salary_asc` (thấp nhất/tăng dần/lowest...). Khi sort theo lương chỉ lấy job có lương (`salaryRequired`).
+   - **Limit**: `top N`/`N job`/`N việc` cap bởi `CHAT_MAX_JOBS` (tối đa 10).
+3. **Exact match job theo title/slug** (title dài ưu tiên, giữ thứ tự trong câu); công ty được xử lý như filter,
+   không phải exact job. Nếu câu so sánh và tìm thấy ≥2 job cụ thể → trả đúng các job đó.
+4. **Comparison RAG**: tách phía theo `vs/versus/so với/với/hay/hoặc/or/và/and`; mỗi phía giữ term
+   category/tag/keyword của mình nhưng dùng chung filter/sort của cả câu (lương, địa điểm, hình thức, company),
+   merge + dedupe.
+5. **Count deterministic**: câu hỏi `bao nhiêu / how many / number of / count / có mấy ...` →
+   `PublicJobQueryService.count(criteria)`; trả lời trực tiếp từ backend theo ngôn ngữ user (không gọi LLM),
+   kèm tối đa `CHAT_MAX_JOBS` citation gợi ý và mô tả bộ lọc bằng ngôn ngữ tự nhiên.
+6. **Stats deterministic**: `thống kê / stats / phân bố / theo công ty / hình thức làm việc / danh mục / địa điểm` →
+   tổng hợp job public theo nhóm (company, job type, category, location hoặc overview gồm job type + company),
+   áp dụng filter nếu có; trả lời trực tiếp không gọi LLM, không kèm citation; nhóm địa điểm generic gom vào
+   "Không xác định"/"Unspecified" (không hiển thị "địa điểm Remote").
+7. **Detail**: khi câu hỏi nêu rõ title/slug job + từ khoá `chi tiết / thông tin / mô tả / yêu cầu / liên hệ / detail / requirements...`
+   → lấy full public detail (mô tả/yêu cầu dài hơn + kênh liên hệ HR public) qua `PublicJobQueryService.findPublicDetailsByIds`,
+   gắn `detailAddon` theo profile/ngôn ngữ. Search thường không đưa contacts vào context.
+8. **Follow-up**: dùng `citations` của assistant gần nhất trong `history` (resolve `job đó / job đầu tiên / job thứ 2 / that job...`),
+   verify job public, lấy full public detail + public HR contacts, fallback tìm theo text lịch sử nếu thiếu citations;
+   ID giả/không public bị bỏ qua và không trả job liên quan.
+9. Stopword bao gồm cả từ xếp hạng/so sánh/count/stats/sort/detail để câu hỏi không bị lọc sai bởi keyword tự do.
 
 Knowledge bổ sung: `services/job-service/src/main/resources/chat/knowledge.md`
 (quy trình đăng tin, trạng thái HR, tìm kiếm, liên hệ HR, giới hạn trả lời). Sửa file này rồi rebuild `job-service`.

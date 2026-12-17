@@ -475,3 +475,29 @@
   refresh/đóng tab/mở tab mới khi browser còn mở → còn toàn bộ hội thoại.
 - Cập nhật unit test (lưu/parse >9 tin vẫn đủ), Playwright e2e (6 lượt lưu 12 message, request history ≤9)
   và tài liệu.
+
+## D-052 — Deterministic query planner mở rộng cho chatbot
+- Bổ sung `ChatQueryPlanner` tạo `ChatQueryPlan` deterministic từ câu hỏi user; `JobRetrievalService`
+  thực thi plan và **mọi truy vấn job đều đi qua `PublicJobQueryService`** (search/count/detail/list public,
+  không tăng `views`, không lộ dữ liệu private). Bỏ truy cập trực tiếp `JobRepository` trong retrieval.
+- **Multi-filter**: category + tag + job type + lương min/max (hỗ trợ `trên/từ`, `dưới/tối đa/up to`,
+  khoảng `1500-3000`/`từ 1500 đến 3000`) + location khớp location public + company khớp tên/slug công ty
+  public (`CompanyService.listCompanies`) → `companySlug`. Keyword fallback chỉ dùng khi không khớp
+  category/tag; loại stopword, token công ty/địa điểm/hình thức và từ khoá intent.
+- Mở rộng `JobSearchCriteria` (tương thích constructor cũ) với `keywords` (OR keywordAny) và `salaryRequired`;
+  `PublicJobQueryService` thêm `findDistinctPublicLocations`, `findPublicDetailsByIds` (preserve order, chỉ public).
+- **Company intent**: nhắc tên công ty là filter company (không còn coi là exact title); exact match chỉ theo
+  title/slug. Hỗ trợ tên công ty tiếng Việt có dấu qua normalize.
+- **Sort/limit**: `newest` / `salary_desc` / `salary_asc`; `salaryRequired` khi sort lương; parse `top N`/`N job`
+  cap bởi `CHAT_MAX_JOBS`/10. Comparison sides dùng chung filter/sort của cả câu qua `planSide`.
+- **Count deterministic**: intent `bao nhiêu/how many/number of/count/có mấy` → `count(criteria)`, backend
+  tự soạn câu trả lời vi/en (không gọi LLM), kèm tối đa `limit` citation gợi ý và mô tả filter tự nhiên.
+- **Stats deterministic**: intent `thống kê/stats/phân bố/theo công ty/hình thức/danh mục/địa điểm` →
+  tổng hợp theo company/job_type/category/location hoặc overview (job type + company), áp filter;
+  trả lời vi/en không gọi LLM, không citation; location generic gom "Không xác định/Unspecified".
+- **Detail**: câu hỏi nêu title/slug + từ khoá chi tiết/yêu cầu/liên hệ/requirements... → full public detail +
+  public HR contacts qua `findPublicDetailsByIds`, thêm `detailAddon` (LOCAL/EXTERNAL vi/en). Search thường
+  vẫn không đưa contacts vào prompt.
+- Giới hạn: planner là rule-based deterministic (không phải open-ended tool calling); câu hỏi tự do ngoài
+  các intent/filter đã parse vẫn dựa vào RAG + LLM. Kết quả stats aggregate trong bộ nhớ (page size 200,
+  tối đa 25 trang) đủ cho quy mô local; nếu dữ liệu lớn nên chuyển sang query group-by ở DB.

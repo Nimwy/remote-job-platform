@@ -1,5 +1,6 @@
 package com.remotejobplatform.jobservice;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -93,6 +94,33 @@ class ChatControllerIntegrationTest extends AbstractIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(forgedBody))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.citations.length()").value(0));
+    }
+
+    @Test
+    void countAndStatsQuestionsReturnDeterministicAnswersWithoutProvider() throws Exception {
+        mockMvc.perform(post("/api/chat")
+                        .header("X-Forwarded-For", "10.0.0.21")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"message":"Có bao nhiêu job Java?","locale":"vi"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.answer", containsString("**1**")))
+                .andExpect(jsonPath("$.answer", containsString("kỹ năng Java")))
+                .andExpect(jsonPath("$.degraded").value(false))
+                .andExpect(jsonPath("$.citations[0].url").value("/jobs/java-developer-" + javaJobId));
+
+        mockMvc.perform(post("/api/chat")
+                        .header("X-Forwarded-For", "10.0.0.22")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"message":"Thống kê job theo công ty","locale":"vi"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.answer", containsString("Thống kê tin tuyển dụng công khai theo công ty")))
+                .andExpect(jsonPath("$.answer", containsString("- Corp: 3 tin")))
+                .andExpect(jsonPath("$.degraded").value(false))
                 .andExpect(jsonPath("$.citations.length()").value(0));
     }
 

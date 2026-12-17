@@ -45,6 +45,15 @@ public final class JobSpecifications {
         return (root, query, cb) -> cb.equal(root.get("id"), id);
     }
 
+    public static Specification<Job> idIn(Collection<Long> ids) {
+        return (root, query, cb) -> {
+            if (ids == null || ids.isEmpty()) {
+                return cb.disjunction();
+            }
+            return root.get("id").in(ids);
+        };
+    }
+
     public static Specification<Job> none() {
         return (root, query, cb) -> cb.disjunction();
     }

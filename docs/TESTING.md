@@ -268,14 +268,23 @@ cd services/job-service && ./mvnw test
 ```
 
 - `ChatPromptBuilderTest`: mapping provider → LOCAL/EXTERNAL, common safety rules, external guardrails,
-  comparison add-on, localized job context, bỏ địa điểm generic `Remote` + giữ địa điểm cụ thể,
-  không còn tên job/công ty demo trong few-shot.
-- `ChatQueryAnalyzerTest`: normalize tiếng Việt không dấu, intent so sánh vi/en, tách phía, phrase boundary.
-- `ChatServiceTest`: chọn prompt profile theo provider, comparison add-on theo intent, sanitizer raw field/
-  bullet field-label/prompt leak, fallback dùng hình thức làm việc thay vì địa điểm Remote,
+  comparison/follow-up/detail add-on, format public HR contacts, localized job context, bỏ địa điểm generic
+  `Remote` + giữ địa điểm cụ thể, không còn tên job/công ty demo trong few-shot.
+- `ChatQueryAnalyzerTest`: normalize tiếng Việt không dấu, intent so sánh/follow-up vi/en, ordinal, tách phía, phrase boundary.
+- `ChatServiceTest`: chọn prompt profile theo provider, comparison/follow-up/detail add-on theo intent,
+  count/stats trả lời deterministic không gọi provider (vi/en, filter labels, nhóm job type/company),
+  sanitizer raw field/bullet field-label/prompt leak, fallback dùng hình thức làm việc thay vì địa điểm Remote,
   fallback khi provider lỗi.
 - `ChatRetrievalIntegrationTest`: job public, loại pending/expired/blocked, category/salary/tag/keyword,
   sort lương cao/thấp, exact job comparison, tách phía Java/Python, location có dấu, không tăng views.
+- `ChatQueryPlannerIntegrationTest`: multi-filter (category + job type + salary range + location), salary max phrase,
+  company filter/count (gồm tên tiếng Việt có dấu, loại pending), count multi-filter/English/zero,
+  stats theo company/job type/overview/có filter, sort newest/salary desc + `salaryRequired`, limit `top N`,
+  detail intent trả full public detail + contacts còn search thường không có contacts.
+- `ChatControllerIntegrationTest`: count/stats deterministic qua HTTP (không dùng câu trả lời stub provider),
+  follow-up citations public, chặn citation giả, history 9/10, validation.
+- `CompanyApiIntegrationTest`: `/api/companies`, filter `company_slug` + sort `newest/salary_desc/salary_asc`,
+  reject sort lạ, `PublicJobQueryService` không tăng views, loại job không public.
 - `ChatSettingsCryptoTest`: AES-GCM encrypt/decrypt nonce ngẫu nhiên, thiếu/sai key, tampered ciphertext.
 - `ChatSettingsServiceTest`: priority DB/env/stub, DB disabled, masking key.
 - `AdminChatSettingsApiIntegrationTest`: 401/403, GET stub/db, test connection qua mock `HttpServer`,

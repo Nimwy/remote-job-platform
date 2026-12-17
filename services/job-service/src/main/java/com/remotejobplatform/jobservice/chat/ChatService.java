@@ -1,8 +1,10 @@
 package com.remotejobplatform.jobservice.chat;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -12,9 +14,11 @@ import org.springframework.stereotype.Service;
 
 import com.remotejobplatform.jobservice.chat.ChatPromptBuilder.PromptProfile;
 import com.remotejobplatform.jobservice.chat.ChatProvider.ChatProviderException;
-import com.remotejobplatform.jobservice.chat.ChatSettingsService.ResolvedChatSettings;
 import com.remotejobplatform.jobservice.chat.ChatProvider.Message;
+import com.remotejobplatform.jobservice.chat.ChatQueryPlan.GroupBy;
+import com.remotejobplatform.jobservice.chat.ChatSettingsService.ResolvedChatSettings;
 import com.remotejobplatform.jobservice.chat.JobRetrievalService.JobContext;
+import com.remotejobplatform.jobservice.chat.RetrievalOutcome.StatsSection;
 import com.remotejobplatform.jobservice.chat.dto.ChatRequest;
 import com.remotejobplatform.jobservice.chat.dto.ChatResponse;
 import com.remotejobplatform.jobservice.chat.dto.Citation;
@@ -26,6 +30,7 @@ public class ChatService {
     private static final Pattern CONTEXT_LABEL_PATTERN = Pattern.compile(
             "(?im)(?:^|\\n)\\s*(?:[-•*]\\s*)?(?:Company|Salary|Location|Type|Skills|Description|Requirements"
                     + "|Công ty|Lương|Địa điểm|Hình thức|Kỹ năng|Mô tả|Yêu cầu)\\s*:");
+    private static final int STATS_TOP_GROUPS = 10;
 
     private final ChatProviderFactory providerFactory;
     private final ChatSettingsService settingsService;
@@ -52,6 +57,7 @@ public class ChatService {
 
         boolean followUp = ChatQueryAnalyzer.isFollowUpReference(request.message());
         List<JobContext> jobs = List.of();
+        RetrievalOutcome outcome = null;
         if (followUp) {
             try {
                 jobs = resolveReferencedJobs(request, properties.getMaxJobs());
@@ -63,15 +69,20 @@ public class ChatService {
             }
         } else {
             try {
-                jobs = retrievalService.retrieve(request.message(), properties.getMaxJobs());
+                outcome = retrievalService.retrieveOutcome(request.message(), properties.getMaxJobs());
+                jobs = outcome.jobs();
             } catch (RuntimeException ex) {
                 log.warn("Job retrieval failed: {}", ex.getMessage());
             }
+            if (outcome != null && outcome.kind() == RetrievalOutcome.Kind.COUNT) {
+                return new ChatResponse(countAnswer(language, outcome), toCitations(jobs), false);
+            }
+            if (outcome != null && outcome.kind() == RetrievalOutcome.Kind.STATS) {
+                return new ChatResponse(statsAnswer(language, outcome), List.of(), false);
+            }
         }
 
-        List<Citation> citations = jobs.stream()
-                .map(job -> new Citation(job.id(), job.title(), job.url()))
-                .toList();
+        List<Citation> citations = toCitations(jobs);
         ResolvedChatSettings resolved;
         try {
             resolved = settingsService.resolve();
@@ -90,6 +101,8 @@ public class ChatService {
         }
         if (followUp) {
             addons.add(promptBuilder.followUpAddon(profile, language));
+        } else if (outcome != null && outcome.kind() == RetrievalOutcome.Kind.DETAIL) {
+            addons.add(promptBuilder.detailAddon(profile, language));
         }
         String intentAddon = addons.isEmpty() ? null : String.join("\n\n", addons);
         String systemPrompt = promptBuilder.build(
@@ -109,6 +122,12 @@ public class ChatService {
             log.warn("Chat provider failed: {}", ex.getMessage());
             return new ChatResponse(fallbackAnswer(language), citations, true);
         }
+    }
+
+    private List<Citation> toCitations(List<JobContext> jobs) {
+        return jobs.stream()
+                .map(job -> new Citation(job.id(), job.title(), job.url()))
+                .toList();
     }
 
     private List<Message> buildHistory(ChatRequest request) {
@@ -162,6 +181,204 @@ public class ChatService {
         return retrievalService.retrieveDetailedFromText(lastAssistant.content(), maxJobs);
     }
 
+    private String countAnswer(String language, RetrievalOutcome outcome) {
+        boolean en = "en".equals(language);
+        long total = outcome.totalCount();
+        List<String> filters = filterLabels(outcome.plan(), language);
+        if (total <= 0) {
+            if (filters.isEmpty()) {
+                return en
+                        ? "There are currently no public job openings."
+                        : "Hiện chưa có tin tuyển dụng công khai nào.";
+            }
+            return en
+                    ? "There are currently no public job openings matching these filters ("
+                            + String.join(", ", filters) + ")."
+                    : "Hiện chưa có tin tuyển dụng công khai nào phù hợp với bộ lọc ("
+                            + String.join(", ", filters) + ").";
+        }
+        StringBuilder answer = new StringBuilder(en
+                ? "There are **" + total + "** public job openings"
+                : "Hiện có **" + total + "** tin tuyển dụng công khai");
+        if (!filters.isEmpty()) {
+            answer.append(en ? " matching your filters (" : " phù hợp với bộ lọc (")
+                    .append(String.join(", ", filters))
+                    .append(')');
+        }
+        answer.append('.');
+        if (!outcome.jobs().isEmpty()) {
+            answer.append(en
+                    ? " You can view a few suggestions below."
+                    : " Bạn có thể xem một vài tin gợi ý bên dưới.");
+        }
+        return answer.toString();
+    }
+
+    private String statsAnswer(String language, RetrievalOutcome outcome) {
+        boolean en = "en".equals(language);
+        long total = outcome.totalCount();
+        List<String> filters = filterLabels(outcome.plan(), language);
+        if (total <= 0) {
+            if (filters.isEmpty()) {
+                return en
+                        ? "There are currently no public job openings to summarize."
+                        : "Hiện chưa có tin tuyển dụng công khai nào để thống kê.";
+            }
+            return en
+                    ? "There are currently no public job openings matching these filters ("
+                            + String.join(", ", filters) + ")."
+                    : "Hiện chưa có tin tuyển dụng công khai nào phù hợp với bộ lọc ("
+                            + String.join(", ", filters) + ").";
+        }
+
+        GroupBy groupBy = outcome.plan().groupBy();
+        StringBuilder answer = new StringBuilder();
+        if (groupBy == GroupBy.OVERVIEW) {
+            answer.append(en
+                    ? "There are **" + total + "** public job openings"
+                    : "Hiện có **" + total + "** tin tuyển dụng công khai");
+            if (!filters.isEmpty()) {
+                answer.append(en ? " matching (" : " phù hợp với bộ lọc (")
+                        .append(String.join(", ", filters))
+                        .append(')');
+            }
+            answer.append(".\n");
+            for (StatsSection section : outcome.statsSections()) {
+                answer.append(groupHeading(section.groupBy(), en))
+                        .append(": ")
+                        .append(formatCountsInline(section, en))
+                        .append('\n');
+            }
+            return answer.toString().trim();
+        }
+
+        answer.append(statsTitle(groupBy, en));
+        if (!filters.isEmpty()) {
+            answer.append(" (").append(String.join(", ", filters)).append(')');
+        }
+        answer.append(en
+                ? " — total **" + total + "** jobs:\n"
+                : " — tổng **" + total + "** tin:\n");
+        for (StatsSection section : outcome.statsSections()) {
+            appendStatsLines(answer, section, en);
+        }
+        return answer.toString().trim();
+    }
+
+    private List<String> filterLabels(ChatQueryPlan plan, String language) {
+        boolean en = "en".equals(language);
+        List<String> parts = new ArrayList<>();
+        if (plan.companyName() != null) {
+            parts.add((en ? "company " : "công ty ") + plan.companyName());
+        }
+        if (plan.categoryName() != null) {
+            parts.add((en ? "category " : "danh mục ") + plan.categoryName());
+        }
+        if (plan.tagNames() != null && !plan.tagNames().isEmpty()) {
+            parts.add((en ? "skills " : "kỹ năng ") + String.join(", ", plan.tagNames()));
+        }
+        if (plan.jobType() != null) {
+            parts.add((en ? "type " : "hình thức ") + promptBuilder.formatJobType(plan.jobType()));
+        }
+        if (plan.locationName() != null) {
+            parts.add((en ? "location " : "địa điểm ") + plan.locationName());
+        }
+        if (plan.salaryMin() != null && plan.salaryMax() != null) {
+            parts.add((en ? "salary " : "lương ")
+                    + formatAmount(plan.salaryMin()) + " - " + formatAmount(plan.salaryMax()));
+        } else if (plan.salaryMin() != null) {
+            parts.add(en ? "salary from " + formatAmount(plan.salaryMin())
+                    : "lương từ " + formatAmount(plan.salaryMin()));
+        } else if (plan.salaryMax() != null) {
+            parts.add(en ? "salary up to " + formatAmount(plan.salaryMax())
+                    : "lương tối đa " + formatAmount(plan.salaryMax()));
+        }
+        return parts;
+    }
+
+    private String statsTitle(GroupBy groupBy, boolean en) {
+        return switch (groupBy) {
+            case COMPANY -> en ? "Public job statistics by company" : "Thống kê tin tuyển dụng công khai theo công ty";
+            case JOB_TYPE -> en
+                    ? "Public job statistics by employment type"
+                    : "Thống kê tin tuyển dụng công khai theo hình thức làm việc";
+            case CATEGORY -> en ? "Public job statistics by category" : "Thống kê tin tuyển dụng công khai theo danh mục";
+            case LOCATION -> en ? "Public job statistics by location" : "Thống kê tin tuyển dụng công khai theo địa điểm";
+            case OVERVIEW -> en ? "Public job statistics" : "Thống kê tin tuyển dụng công khai";
+        };
+    }
+
+    private String groupHeading(GroupBy groupBy, boolean en) {
+        return switch (groupBy) {
+            case COMPANY -> en ? "By company" : "Theo công ty";
+            case JOB_TYPE -> en ? "By employment type" : "Theo hình thức làm việc";
+            case CATEGORY -> en ? "By category" : "Theo danh mục";
+            case LOCATION -> en ? "By location" : "Theo địa điểm";
+            case OVERVIEW -> en ? "Overview" : "Tổng quan";
+        };
+    }
+
+    private String formatCountsInline(StatsSection section, boolean en) {
+        List<Map.Entry<String, Long>> entries = new ArrayList<>(section.counts().entrySet());
+        StringBuilder builder = new StringBuilder();
+        int shown = 0;
+        for (Map.Entry<String, Long> entry : entries) {
+            if (shown >= STATS_TOP_GROUPS) {
+                break;
+            }
+            if (shown > 0) {
+                builder.append(", ");
+            }
+            builder.append(displayGroupKey(section.groupBy(), entry.getKey(), en))
+                    .append(' ')
+                    .append(entry.getValue());
+            shown++;
+        }
+        if (entries.size() > shown) {
+            builder.append(en ? ", ..." : ", ...");
+        }
+        return builder.toString();
+    }
+
+    private void appendStatsLines(StringBuilder builder, StatsSection section, boolean en) {
+        List<Map.Entry<String, Long>> entries = new ArrayList<>(section.counts().entrySet());
+        int shown = 0;
+        for (Map.Entry<String, Long> entry : entries) {
+            if (shown >= STATS_TOP_GROUPS) {
+                break;
+            }
+            long count = entry.getValue();
+            builder.append("- ")
+                    .append(displayGroupKey(section.groupBy(), entry.getKey(), en))
+                    .append(": ")
+                    .append(count)
+                    .append(' ')
+                    .append(en ? (count == 1 ? "job" : "jobs") : "tin")
+                    .append('\n');
+            shown++;
+        }
+        if (entries.size() > shown) {
+            int remaining = entries.size() - shown;
+            builder.append(en
+                    ? "- ... and " + remaining + " more\n"
+                    : "- ... và " + remaining + " nhóm khác\n");
+        }
+    }
+
+    private String displayGroupKey(GroupBy groupBy, String key, boolean en) {
+        if (key == null || key.isBlank()) {
+            return en ? "Unspecified" : "Không xác định";
+        }
+        if (groupBy == GroupBy.JOB_TYPE) {
+            return promptBuilder.formatJobType(key);
+        }
+        return key;
+    }
+
+    private String formatAmount(BigDecimal value) {
+        return value.stripTrailingZeros().toPlainString();
+    }
+
     private String sanitizeAnswer(String rawAnswer, String language, List<JobContext> jobs) {
         if (rawAnswer == null || rawAnswer.isBlank()) {
             return jobs.isEmpty() ? noJobsAnswer(language) : summarizeJobs(language, jobs);
@@ -208,6 +425,7 @@ public class ChatService {
             builder.append(top.size() == 1 ? "A matching job: " : "Some matching jobs:\n");
             for (JobContext job : top) {
                 builder.append(describeJob("en", job)).append('\n');
+                appendContactsIfPresent(builder, job, true);
             }
             builder.append("See the source links below for details and HR contact.");
             return builder.toString().trim();
@@ -215,9 +433,24 @@ public class ChatService {
         builder.append(top.size() == 1 ? "Tin phù hợp: " : "Một số tin phù hợp:\n");
         for (JobContext job : top) {
             builder.append(describeJob("vi", job)).append('\n');
+            appendContactsIfPresent(builder, job, false);
         }
         builder.append("Bạn có thể xem chi tiết và liên hệ HR trong tin tuyển dụng bên dưới.");
         return builder.toString().trim();
+    }
+
+    private void appendContactsIfPresent(StringBuilder builder, JobContext job, boolean en) {
+        if (job.contacts() == null || job.contacts().isEmpty()) {
+            return;
+        }
+        String contacts = job.contacts().stream()
+                .map(contact -> contact.channel() + ": " + contact.value())
+                .reduce((left, right) -> left + "; " + right)
+                .orElse("");
+        builder.append("- ")
+                .append(en ? "Public HR contact: " : "Liên hệ HR công khai: ")
+                .append(contacts)
+                .append('\n');
     }
 
     private String describeJob(String language, JobContext job) {

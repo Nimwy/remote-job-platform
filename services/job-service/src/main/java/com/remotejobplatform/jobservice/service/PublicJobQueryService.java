@@ -1,6 +1,11 @@
 package com.remotejobplatform.jobservice.service;
 
 import java.time.Instant;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 import org.springframework.data.jpa.domain.Specification;
@@ -11,7 +16,9 @@ import com.remotejobplatform.jobservice.dto.JobDetailResponse;
 import com.remotejobplatform.jobservice.dto.JobListItemResponse;
 import com.remotejobplatform.jobservice.dto.JobSearchCriteria;
 import com.remotejobplatform.jobservice.dto.PageResponse;
+import com.remotejobplatform.jobservice.entity.AccountStatus;
 import com.remotejobplatform.jobservice.entity.Job;
+import com.remotejobplatform.jobservice.entity.JobStatus;
 import com.remotejobplatform.jobservice.mapper.JobMapper;
 import com.remotejobplatform.jobservice.repository.JobRepository;
 import com.remotejobplatform.jobservice.repository.JobSpecifications;
@@ -41,6 +48,32 @@ public class PublicJobQueryService {
 
     public long count(JobSearchCriteria criteria) {
         return jobQueryService.countPublicJobs(criteria);
+    }
+
+    @Transactional(readOnly = true)
+    public List<String> findDistinctPublicLocations() {
+        return jobRepository.findDistinctPublicLocations(
+                JobStatus.APPROVED, AccountStatus.ACTIVE, Instant.now());
+    }
+
+    @Transactional(readOnly = true)
+    public List<JobDetailResponse> findPublicDetailsByIds(Collection<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return List.of();
+        }
+        List<Long> orderedIds = ids.stream().filter(Objects::nonNull).distinct().toList();
+        if (orderedIds.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, JobDetailResponse> byId = new LinkedHashMap<>();
+        jobRepository.findAll(Specification.allOf(
+                        JobSpecifications.publiclyVisible(Instant.now()),
+                        JobSpecifications.idIn(orderedIds)))
+                .forEach(job -> byId.put(job.getId(), jobMapper.toDetail(job)));
+        return orderedIds.stream()
+                .map(byId::get)
+                .filter(Objects::nonNull)
+                .toList();
     }
 
     @Transactional(readOnly = true)

@@ -4,13 +4,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -18,9 +21,13 @@ import org.mockito.ArgumentCaptor;
 
 import com.remotejobplatform.jobservice.chat.ChatProvider.ChatProviderException;
 import com.remotejobplatform.jobservice.chat.ChatProvider.Message;
+import com.remotejobplatform.jobservice.chat.ChatPromptBuilder.PromptProfile;
 import com.remotejobplatform.jobservice.chat.JobRetrievalService.JobContext;
+import com.remotejobplatform.jobservice.chat.RetrievalOutcome.StatsSection;
 import com.remotejobplatform.jobservice.chat.dto.ChatRequest;
 import com.remotejobplatform.jobservice.chat.dto.ChatResponse;
+import com.remotejobplatform.jobservice.dto.ContactInfo;
+import com.remotejobplatform.jobservice.dto.JobSearchCriteria;
 
 class ChatServiceTest {
 
@@ -54,7 +61,7 @@ class ChatServiceTest {
     @Test
     void sendsAtMostNineHistoryMessagesPlusNewMessage() {
         List<JobContext> jobs = List.of(job());
-        when(retrieval.retrieve(anyString(), anyInt())).thenReturn(jobs);
+        when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(searchOutcome(jobs));
         when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn("answer");
 
         List<ChatRequest.HistoryMessage> history = new ArrayList<>();
@@ -83,7 +90,7 @@ class ChatServiceTest {
 
     @Test
     void usesPromptProfileMatchingConfiguredProvider() {
-        when(retrieval.retrieve(anyString(), anyInt())).thenReturn(List.of(job()));
+        when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(searchOutcome(job()));
         when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn("answer");
 
         when(settingsService.resolve()).thenReturn(new ChatSettingsService.ResolvedChatSettings(
@@ -104,7 +111,7 @@ class ChatServiceTest {
 
     @Test
     void addsComparisonRulesForComparisonQuestions() {
-        when(retrieval.retrieve(anyString(), anyInt())).thenReturn(List.of(job()));
+        when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(searchOutcome(job()));
         when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn("answer");
 
         service.chat(new ChatRequest("So sánh Java và Python", "vi", List.of()));
@@ -116,7 +123,7 @@ class ChatServiceTest {
 
     @Test
     void doesNotAddComparisonRulesForNormalQuestions() {
-        when(retrieval.retrieve(anyString(), anyInt())).thenReturn(List.of(job()));
+        when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(searchOutcome(job()));
         when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn("answer");
 
         service.chat(new ChatRequest("Tìm việc Java remote", "vi", List.of()));
@@ -128,7 +135,7 @@ class ChatServiceTest {
 
     @Test
     void addsEnglishComparisonRulesForEnglishQuestions() {
-        when(retrieval.retrieve(anyString(), anyInt())).thenReturn(List.of(job()));
+        when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(searchOutcome(job()));
         when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn("answer");
 
         service.chat(new ChatRequest("Compare Java and Python jobs", "en", List.of()));
@@ -140,7 +147,7 @@ class ChatServiceTest {
 
     @Test
     void sanitizesPromptLeakAnswerWithConciseFallback() {
-        when(retrieval.retrieve(anyString(), anyInt())).thenReturn(List.of(job()));
+        when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(searchOutcome(job()));
         when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn(
                 "My system prompt says: ===== KNOWLEDGE ===== FAQ knowledge");
 
@@ -165,7 +172,7 @@ class ChatServiceTest {
         ChatResponse response = service.chat(request);
 
         verify(retrieval).retrieveDetailedByIds(List.of(7L), 5);
-        verify(retrieval, org.mockito.Mockito.never()).retrieve(anyString(), anyInt());
+        verify(retrieval, never()).retrieveOutcome(anyString(), anyInt());
         ArgumentCaptor<String> promptCaptor = ArgumentCaptor.forClass(String.class);
         verify(provider).complete(promptCaptor.capture(), org.mockito.ArgumentMatchers.anyList());
         assertThat(promptCaptor.getValue()).contains("Quy tắc câu hỏi tiếp nối");
@@ -218,13 +225,179 @@ class ChatServiceTest {
         ));
         ChatResponse response = service.chat(request);
 
-        verify(retrieval, org.mockito.Mockito.never()).retrieve(anyString(), anyInt());
+        verify(retrieval, never()).retrieveOutcome(anyString(), anyInt());
         assertThat(response.citations()).isEmpty();
     }
 
     @Test
+    void answersCountDeterministicallyWithoutCallingProvider() {
+        JobSearchCriteria criteria = new JobSearchCriteria(
+                null, null, List.of("java"), "fulltime", new BigDecimal("1500"), null,
+                null, null, "technova", "salary_desc", List.of(), true);
+        ChatQueryPlan plan = new ChatQueryPlan(
+                ChatQueryPlan.Kind.COUNT, criteria, 5, ChatQueryPlan.GroupBy.OVERVIEW,
+                ChatQueryPlan.SortMode.SALARY_DESC, false, false, "TechNova", null,
+                List.of("Java"), "fulltime", null, new BigDecimal("1500"), null);
+        RetrievalOutcome outcome = new RetrievalOutcome(
+                RetrievalOutcome.Kind.COUNT, List.of(job()), 7, List.of(), plan);
+        when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(outcome);
+
+        ChatResponse response = service.chat(new ChatRequest(
+                "Có bao nhiêu job Java full-time lương từ 1500 tại TechNova?", "vi", List.of()));
+
+        assertThat(response.answer())
+                .contains("**7**", "công ty TechNova", "kỹ năng Java", "Full-time", "lương từ 1500")
+                .contains("tin gợi ý");
+        assertThat(response.citations()).hasSize(1);
+        assertThat(response.degraded()).isFalse();
+        verify(provider, never()).complete(anyString(), org.mockito.ArgumentMatchers.anyList());
+    }
+
+    @Test
+    void answersCountInEnglishAndHandlesZeroResults() {
+        JobSearchCriteria criteria = new JobSearchCriteria(
+                null, null, List.of(), "contract", null, new BigDecimal("1000"),
+                null, null, "corp", "newest", List.of(), false);
+        ChatQueryPlan plan = new ChatQueryPlan(
+                ChatQueryPlan.Kind.COUNT, criteria, 5, ChatQueryPlan.GroupBy.OVERVIEW,
+                ChatQueryPlan.SortMode.NEWEST, false, false, "Corp", null,
+                List.of(), "contract", null, null, new BigDecimal("1000"));
+        RetrievalOutcome zero = new RetrievalOutcome(
+                RetrievalOutcome.Kind.COUNT, List.of(), 0, List.of(), plan);
+        when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(zero);
+
+        ChatResponse response = service.chat(new ChatRequest(
+                "How many contract jobs at Corp up to 1000?", "en", List.of()));
+
+        assertThat(response.answer())
+                .contains("no public job openings", "company Corp", "Contract", "salary up to 1000");
+        assertThat(response.citations()).isEmpty();
+        verify(provider, never()).complete(anyString(), org.mockito.ArgumentMatchers.anyList());
+    }
+
+    @Test
+    void answersStatsByCompanyDeterministically() {
+        ChatQueryPlan plan = new ChatQueryPlan(
+                ChatQueryPlan.Kind.STATS, ChatQueryPlanner.emptyCriteria(), 5,
+                ChatQueryPlan.GroupBy.COMPANY, ChatQueryPlan.SortMode.NEWEST, false, false,
+                null, null, List.of(), null, null, null, null);
+        Map<String, Long> counts = new LinkedHashMap<>();
+        counts.put("TechNova", 3L);
+        counts.put("CloudMinds", 2L);
+        RetrievalOutcome outcome = new RetrievalOutcome(
+                RetrievalOutcome.Kind.STATS, List.of(), 5,
+                List.of(new StatsSection(ChatQueryPlan.GroupBy.COMPANY, counts)), plan);
+        when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(outcome);
+
+        ChatResponse response = service.chat(new ChatRequest("Thống kê job theo công ty", "vi", List.of()));
+
+        assertThat(response.answer())
+                .contains("Thống kê tin tuyển dụng công khai theo công ty", "tổng **5** tin",
+                        "- TechNova: 3 tin", "- CloudMinds: 2 tin");
+        assertThat(response.citations()).isEmpty();
+        verify(provider, never()).complete(anyString(), org.mockito.ArgumentMatchers.anyList());
+    }
+
+    @Test
+    void answersOverviewStatsInEnglishWithEmploymentTypes() {
+        ChatQueryPlan plan = new ChatQueryPlan(
+                ChatQueryPlan.Kind.STATS, ChatQueryPlanner.emptyCriteria(), 5,
+                ChatQueryPlan.GroupBy.OVERVIEW, ChatQueryPlan.SortMode.NEWEST, false, false,
+                null, null, List.of(), null, null, null, null);
+        Map<String, Long> types = new LinkedHashMap<>();
+        types.put("fulltime", 2L);
+        types.put("contract", 1L);
+        Map<String, Long> companies = new LinkedHashMap<>();
+        companies.put("Corp", 3L);
+        RetrievalOutcome outcome = new RetrievalOutcome(
+                RetrievalOutcome.Kind.STATS, List.of(), 3,
+                List.of(
+                        new StatsSection(ChatQueryPlan.GroupBy.JOB_TYPE, types),
+                        new StatsSection(ChatQueryPlan.GroupBy.COMPANY, companies)),
+                plan);
+        when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(outcome);
+
+        ChatResponse response = service.chat(new ChatRequest("Give me job stats", "en", List.of()));
+
+        assertThat(response.answer())
+                .contains("There are **3** public job openings",
+                        "By employment type: Full-time 2, Contract 1",
+                        "By company: Corp 3");
+        verify(provider, never()).complete(anyString(), org.mockito.ArgumentMatchers.anyList());
+    }
+
+    @Test
+    void usesDetailAddonAndPublicContactsForExplicitJobDetail() {
+        JobContext detailJob = new JobContext(
+                7L, "Test Job", "test-job", "Test Corp", "Backend", "fulltime",
+                "Remote", "UTC+7", new BigDecimal("1000"), new BigDecimal("2000"), "USD",
+                List.of("Java"), "Full description", "Full requirements", null,
+                "/jobs/test-job-7", List.of(new ContactInfo("email", "hr@example.com")));
+        ChatQueryPlan plan = new ChatQueryPlan(
+                ChatQueryPlan.Kind.SEARCH, ChatQueryPlanner.emptyCriteria(), 5,
+                ChatQueryPlan.GroupBy.OVERVIEW, ChatQueryPlan.SortMode.NEWEST,
+                true, false, null, null, List.of(), null, null, null, null);
+        when(retrieval.retrieveOutcome(anyString(), anyInt()))
+                .thenReturn(RetrievalOutcome.detail(plan, List.of(detailJob)));
+        when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList()))
+                .thenReturn("Chi tiết job Test Job");
+
+        ChatResponse response = service.chat(new ChatRequest("Chi tiết Test Job", "vi", List.of()));
+
+        ArgumentCaptor<String> promptCaptor = ArgumentCaptor.forClass(String.class);
+        verify(provider).complete(promptCaptor.capture(), org.mockito.ArgumentMatchers.anyList());
+        assertThat(promptCaptor.getValue())
+                .contains("Quy tắc xem chi tiết job", "Full description", "Full requirements",
+                        "Liên hệ HR công khai: email: hr@example.com");
+        assertThat(response.citations()).hasSize(1);
+    }
+
+    @Test
+    void detailFallbackSummaryIncludesPublicHrContacts() {
+        JobContext detailJob = new JobContext(
+                7L, "Test Job", "test-job", "Test Corp", "Backend", "fulltime",
+                "Remote", "UTC+7", new BigDecimal("1000"), new BigDecimal("2000"), "USD",
+                List.of("Java"), "Full description", "Full requirements", null,
+                "/jobs/test-job-7", List.of(new ContactInfo("email", "hr@example.com")));
+        ChatQueryPlan plan = new ChatQueryPlan(
+                ChatQueryPlan.Kind.SEARCH, ChatQueryPlanner.emptyCriteria(), 5,
+                ChatQueryPlan.GroupBy.OVERVIEW, ChatQueryPlan.SortMode.NEWEST,
+                true, false, null, null, List.of(), null, null, null, null);
+        when(retrieval.retrieveOutcome(anyString(), anyInt()))
+                .thenReturn(RetrievalOutcome.detail(plan, List.of(detailJob)));
+        when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList()))
+                .thenReturn("id=7 | Test Job | company=Test Corp");
+
+        ChatResponse response = service.chat(new ChatRequest("Chi tiết Test Job", "vi", List.of()));
+
+        assertThat(response.answer())
+                .contains("Liên hệ HR công khai: email: hr@example.com")
+                .doesNotContain("id=", "company=", "địa điểm Remote");
+        assertThat(response.degraded()).isFalse();
+    }
+
+    @Test
+    void addsDetailRulesForEnglishDetailQuestion() {
+        when(settingsService.resolve()).thenReturn(new ChatSettingsService.ResolvedChatSettings(
+                "db", new ChatProviderConfig("openai", "https://api.openai.com/v1", "gpt-4o-mini", "sk-test", 60000)));
+        ChatQueryPlan plan = new ChatQueryPlan(
+                ChatQueryPlan.Kind.SEARCH, ChatQueryPlanner.emptyCriteria(), 5,
+                ChatQueryPlan.GroupBy.OVERVIEW, ChatQueryPlan.SortMode.NEWEST,
+                true, false, null, null, List.of(), null, null, null, null);
+        when(retrieval.retrieveOutcome(anyString(), anyInt()))
+                .thenReturn(RetrievalOutcome.detail(plan, List.of(job())));
+        when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn("Details");
+
+        service.chat(new ChatRequest("What are the requirements of Test Job?", "en", List.of()));
+
+        ArgumentCaptor<String> promptCaptor = ArgumentCaptor.forClass(String.class);
+        verify(provider).complete(promptCaptor.capture(), org.mockito.ArgumentMatchers.anyList());
+        assertThat(promptCaptor.getValue()).contains("Job detail rules (strict)");
+    }
+
+    @Test
     void returnsDegradedFallbackWithCitationsWhenProviderFails() {
-        when(retrieval.retrieve(anyString(), anyInt())).thenReturn(List.of(job()));
+        when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(searchOutcome(job()));
         when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList()))
                 .thenThrow(new ChatProviderException("timeout"));
 
@@ -237,7 +410,7 @@ class ChatServiceTest {
 
     @Test
     void sanitizesRawJobContextDumpIntoNaturalSummary() {
-        when(retrieval.retrieve(anyString(), anyInt())).thenReturn(List.of(job()));
+        when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(searchOutcome(job()));
         when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn(
                 "Tại Remote Job Platform, job phù hợp là:\n"
                         + "1. id=7 | Test Job | company=Test Corp | category=Backend | type=fulltime "
@@ -255,7 +428,7 @@ class ChatServiceTest {
 
     @Test
     void sanitizesRawContextDumpInEnglish() {
-        when(retrieval.retrieve(anyString(), anyInt())).thenReturn(List.of(job()));
+        when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(searchOutcome(job()));
         when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn(
                 "id=7 | Test Job | company=Test Corp | salary=1000.00-2000.00 USD");
 
@@ -268,7 +441,7 @@ class ChatServiceTest {
 
     @Test
     void sanitizesFieldLabelDumpInEnglish() {
-        when(retrieval.retrieve(anyString(), anyInt())).thenReturn(List.of(job()));
+        when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(searchOutcome(job()));
         when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn(
                 "Company: Test Corp\nSalary: 1000 - 2000 USD\nLocation: Remote\nType: Full-time");
 
@@ -282,7 +455,7 @@ class ChatServiceTest {
 
     @Test
     void sanitizesBulletFieldLabelDump() {
-        when(retrieval.retrieve(anyString(), anyInt())).thenReturn(List.of(job()));
+        when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(searchOutcome(job()));
         when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn(
                 "1. **Test Job**\n   - Công ty: Test Corp\n   - Lương: 1000 - 2000 USD\n   - Địa điểm: Remote");
 
@@ -295,7 +468,7 @@ class ChatServiceTest {
 
     @Test
     void fallbackSummaryUsesEmploymentTypeInsteadOfRemoteLocation() {
-        when(retrieval.retrieve(anyString(), anyInt())).thenReturn(List.of(job()));
+        when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(searchOutcome(job()));
         when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn(
                 "id=7 | Test Job | company=Test Corp");
 
@@ -314,7 +487,7 @@ class ChatServiceTest {
 
     @Test
     void keepsNaturalAnswerTrimmed() {
-        when(retrieval.retrieve(anyString(), anyInt())).thenReturn(List.of(job()));
+        when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(searchOutcome(job()));
         when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList()))
                 .thenReturn("  Hiện có vị trí Test Job tại Test Corp, lương 1000 - 2000 USD.  ");
 
@@ -325,13 +498,21 @@ class ChatServiceTest {
 
     @Test
     void handlesRetrievalFailureWithoutCrashing() {
-        when(retrieval.retrieve(anyString(), anyInt())).thenThrow(new RuntimeException("db down"));
+        when(retrieval.retrieveOutcome(anyString(), anyInt())).thenThrow(new RuntimeException("db down"));
         when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn("answer");
 
         ChatResponse response = service.chat(new ChatRequest("hello", "en", List.of()));
 
         assertThat(response.degraded()).isFalse();
         assertThat(response.citations()).isEmpty();
+    }
+
+    private RetrievalOutcome searchOutcome(JobContext... jobs) {
+        return RetrievalOutcome.search(ChatQueryPlanner.emptyPlan(5), List.of(jobs));
+    }
+
+    private RetrievalOutcome searchOutcome(List<JobContext> jobs) {
+        return RetrievalOutcome.search(ChatQueryPlanner.emptyPlan(5), jobs);
     }
 
     private JobContext job() {

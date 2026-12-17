@@ -113,6 +113,19 @@ class ChatPromptBuilderTest {
     }
 
     @Test
+    void detailAddonCoversFullDetailContactsAndLinks() {
+        String localVi = builder.detailAddon(PromptProfile.LOCAL, "vi");
+        String externalVi = builder.detailAddon(PromptProfile.EXTERNAL, "vi");
+        String localEn = builder.detailAddon(PromptProfile.LOCAL, "en");
+        String externalEn = builder.detailAddon(PromptProfile.EXTERNAL, "en");
+
+        assertThat(localVi).contains("Quy tắc xem chi tiết job", "kênh liên hệ HR công khai", "không chèn URL raw");
+        assertThat(externalVi).contains("Quy tắc xem chi tiết job (chặt chẽ)", "Không đưa job ngoài JOBS");
+        assertThat(localEn).contains("Job detail rules", "public HR contacts", "do not output raw URLs");
+        assertThat(externalEn).contains("Job detail rules (strict)", "public HR contacts", "never include raw URLs");
+    }
+
+    @Test
     void localizesJobContextAndOmitsGenericRemoteLocation() {
         String vi = builder.build(PromptProfile.LOCAL, "vi", "FAQ", List.of(job()), null);
         String en = builder.build(PromptProfile.EXTERNAL, "en", "FAQ", List.of(job()), null);

@@ -54,7 +54,9 @@ public class JobQueryService {
         List<Specification<Job>> specifications = new ArrayList<>();
         specifications.add(JobSpecifications.publiclyVisible(Instant.now()));
 
-        if (hasText(criteria.q())) {
+        if (criteria.keywords() != null && !criteria.keywords().isEmpty()) {
+            specifications.add(JobSpecifications.keywordAny(criteria.keywords()));
+        } else if (hasText(criteria.q())) {
             specifications.add(JobSpecifications.keyword(criteria.q().trim()));
         }
         if (hasText(criteria.category())) {
@@ -71,6 +73,9 @@ public class JobQueryService {
         }
         if (criteria.salaryMax() != null) {
             specifications.add(JobSpecifications.salaryMax(criteria.salaryMax()));
+        }
+        if (criteria.salaryRequired()) {
+            specifications.add(JobSpecifications.hasSalary());
         }
         if (hasText(criteria.location())) {
             specifications.add(JobSpecifications.locationContains(criteria.location().trim()));

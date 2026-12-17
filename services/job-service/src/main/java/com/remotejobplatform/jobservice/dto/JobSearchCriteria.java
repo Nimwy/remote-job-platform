@@ -13,7 +13,9 @@ public record JobSearchCriteria(
         String location,
         String timezone,
         String companySlug,
-        String sort
+        String sort,
+        List<String> keywords,
+        boolean salaryRequired
 ) {
 
     public JobSearchCriteria(String q,
@@ -23,7 +25,22 @@ public record JobSearchCriteria(
                              BigDecimal salaryMin,
                              BigDecimal salaryMax,
                              String location,
+                             String timezone,
+                             String companySlug,
+                             String sort) {
+        this(q, category, tags, jobType, salaryMin, salaryMax, location, timezone,
+                companySlug, sort, null, false);
+    }
+
+    public JobSearchCriteria(String q,
+                             String category,
+                             List<String> tags,
+                             String jobType,
+                             BigDecimal salaryMin,
+                             BigDecimal salaryMax,
+                             String location,
                              String timezone) {
-        this(q, category, tags, jobType, salaryMin, salaryMax, location, timezone, null, null);
+        this(q, category, tags, jobType, salaryMin, salaryMax, location, timezone,
+                null, null);
     }
 }
