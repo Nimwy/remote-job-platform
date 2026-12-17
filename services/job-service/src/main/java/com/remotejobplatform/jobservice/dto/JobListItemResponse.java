@@ -9,6 +9,7 @@ public record JobListItemResponse(
         String title,
         String slug,
         String companyName,
+        String companySlug,
         CategoryResponse category,
         String jobType,
         String location,

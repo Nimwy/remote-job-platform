@@ -413,5 +413,17 @@
       }
     },
     "connection": "Model connection"
+  },
+  "company": {
+    "title": "Jobs at {name}",
+    "description": "Open roles at {name} on Remote IT.",
+    "jobsCount": "{count} jobs at {name}",
+    "notFound": "Company not found",
+    "notFoundFallback": "This company does not exist or has no public jobs.",
+    "noJobs": "This company has no public jobs yet.",
+    "previous": "← Previous",
+    "next": "Next →",
+    "page": "Page {page} / {total}",
+    "paginationLabel": "Company jobs pagination"
   }
 }

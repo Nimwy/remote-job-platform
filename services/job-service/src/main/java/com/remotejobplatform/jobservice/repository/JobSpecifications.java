@@ -45,6 +45,10 @@ public final class JobSpecifications {
         return (root, query, cb) -> cb.equal(root.get("id"), id);
     }
 
+    public static Specification<Job> none() {
+        return (root, query, cb) -> cb.disjunction();
+    }
+
     public static Specification<Job> status(JobStatus status) {
         return (root, query, cb) -> cb.equal(root.get("status"), status);
     }
@@ -86,6 +90,16 @@ public final class JobSpecifications {
             }
             return cb.or(predicates);
         };
+    }
+
+    public static Specification<Job> slug(String slug) {
+        return (root, query, cb) -> cb.equal(root.get("slug"), slug);
+    }
+
+    public static Specification<Job> companyNameIgnoreCase(String companyName) {
+        String normalized = companyName.trim().toLowerCase(Locale.ROOT);
+        return (root, query, cb) -> cb.equal(
+                cb.lower(root.get("hrProfile").get("companyName")), normalized);
     }
 
     public static Specification<Job> categorySlug(String slug) {

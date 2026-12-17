@@ -33,6 +33,7 @@ export interface JobListItem {
   title: string;
   slug: string;
   company_name: string;
+  company_slug: string;
   category: Category;
   job_type: "fulltime" | "parttime" | "freelance" | "contract";
   location: string | null;
@@ -158,4 +159,10 @@ export interface ChatSettingsTestResponse {
   ok: boolean;
   latency_ms: number;
   message: string;
+}
+
+export interface Company {
+  name: string;
+  slug: string;
+  job_count: number;
 }

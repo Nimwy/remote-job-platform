@@ -13,6 +13,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import com.remotejobplatform.jobservice.entity.AccountStatus;
 import com.remotejobplatform.jobservice.entity.Job;
 import com.remotejobplatform.jobservice.entity.JobStatus;
 
@@ -33,6 +34,21 @@ public interface JobRepository extends JpaRepository<Job, Long>, JpaSpecificatio
 
     @Query("select distinct j.location from Job j where j.location is not null and trim(j.location) <> ''")
     List<String> findDistinctLocations();
+
+    @Query("""
+            select j.hrProfile.companyName, count(j)
+              from Job j
+             where j.status = :approved
+               and (j.expiresAt is null or j.expiresAt > :now)
+               and j.hrProfile.accountStatus = :active
+               and j.hrProfile.companyName is not null
+               and trim(j.hrProfile.companyName) <> ''
+             group by j.hrProfile.companyName
+             order by count(j) desc, j.hrProfile.companyName asc
+            """)
+    List<Object[]> countPublicJobsByCompany(@Param("approved") JobStatus approved,
+                                            @Param("active") AccountStatus active,
+                                            @Param("now") Instant now);
 
     long countByHrProfileHrUserIdAndStatus(Long hrUserId, JobStatus status);
 

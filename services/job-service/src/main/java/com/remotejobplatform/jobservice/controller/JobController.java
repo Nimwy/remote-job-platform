@@ -57,6 +57,8 @@ public class JobController {
             @RequestParam(name = "salary_max", required = false) BigDecimal salaryMax,
             @RequestParam(required = false) String location,
             @RequestParam(required = false) String timezone,
+            @RequestParam(name = "company_slug", required = false) String companySlug,
+            @RequestParam(required = false) String sort,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(name = "page_size", defaultValue = "20") int pageSize) {
 
@@ -82,7 +84,9 @@ public class JobController {
                 salaryMin,
                 salaryMax,
                 location,
-                timezone
+                timezone,
+                companySlug,
+                sort
         );
 
         return jobQueryService.searchPublicJobs(criteria, page, pageSize);

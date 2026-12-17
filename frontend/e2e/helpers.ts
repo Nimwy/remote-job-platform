@@ -131,9 +131,10 @@ async function createJobForHr(
 export async function seedApprovedJob(
   adminRequest: APIRequestContext,
   title: string,
+  options: { company?: string } = {},
 ): Promise<CreatedJob> {
   const categoryId = await ensureCategory(adminRequest);
-  const seeded = await seedApprovedHr(adminRequest);
+  const seeded = await seedApprovedHr(adminRequest, { company: options.company });
   try {
     const job = await createJobForHr(seeded.hr, categoryId, title);
     await expectOk(await seeded.hr.post(`/api/hr/jobs/${job.id}/submit`), "submit job");

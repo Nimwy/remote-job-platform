@@ -13,9 +13,16 @@ import com.remotejobplatform.jobservice.entity.HrProfileContact;
 import com.remotejobplatform.jobservice.entity.Job;
 import com.remotejobplatform.jobservice.entity.JobTag;
 import com.remotejobplatform.jobservice.entity.Tag;
+import com.remotejobplatform.jobservice.service.SlugService;
 
 @Component
 public class JobMapper {
+
+    private final SlugService slugService;
+
+    public JobMapper(SlugService slugService) {
+        this.slugService = slugService;
+    }
 
     public JobListItemResponse toListItem(Job job) {
         List<Tag> sortedTags = job.getJobTags().stream()
@@ -23,11 +30,13 @@ public class JobMapper {
                 .sorted(Comparator.comparing(Tag::getId))
                 .toList();
 
+        String companyName = job.getHrProfile().getCompanyName();
         return new JobListItemResponse(
                 job.getId(),
                 job.getTitle(),
                 job.getSlug(),
-                job.getHrProfile().getCompanyName(),
+                companyName,
+                slugService.slugify(companyName),
                 new CategoryResponse(
                         job.getCategory().getId(),
                         job.getCategory().getName(),
@@ -58,6 +67,7 @@ public class JobMapper {
                 item.title(),
                 item.slug(),
                 item.companyName(),
+                item.companySlug(),
                 item.category(),
                 item.jobType(),
                 item.location(),

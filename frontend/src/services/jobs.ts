@@ -2,6 +2,7 @@ import { apiFetch } from "../lib/api";
 import { serverFetch } from "../lib/server";
 import type {
   Category,
+  Company,
   JobDetail,
   JobListItem,
   PaginatedResponse,
@@ -17,9 +18,10 @@ export interface JobFilters {
   salary_max?: number;
   location?: string;
   timezone?: string;
+  company_slug?: string;
+  sort?: string;
   page?: number;
   page_size?: number;
-  sort?: string;
 }
 
 export function listJobs(
@@ -59,6 +61,14 @@ export function serverListCategories(): Promise<Category[] | null> {
 
 export function serverListTags(): Promise<Tag[] | null> {
   return serverFetch("/tags");
+}
+
+export function serverGetCompany(slug: string): Promise<Company | null> {
+  return serverFetch(`/companies/${encodeURIComponent(slug)}`);
+}
+
+export function serverListCompanies(): Promise<Company[] | null> {
+  return serverFetch("/companies");
 }
 
 function buildQuery(filters: JobFilters): string {

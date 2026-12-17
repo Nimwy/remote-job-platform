@@ -413,5 +413,17 @@
       }
     },
     "connection": "Kết nối model"
+  },
+  "company": {
+    "title": "Việc làm tại {name}",
+    "description": "Các vị trí đang tuyển tại {name} trên Remote IT.",
+    "jobsCount": "{count} việc làm tại {name}",
+    "notFound": "Không tìm thấy công ty",
+    "notFoundFallback": "Công ty không tồn tại hoặc chưa có tin tuyển dụng công khai.",
+    "noJobs": "Công ty này chưa có tin tuyển dụng công khai.",
+    "previous": "← Trang trước",
+    "next": "Trang sau →",
+    "page": "Trang {page} / {total}",
+    "paginationLabel": "Phân trang việc làm theo công ty"
   }
 }

@@ -100,7 +100,12 @@ export default async function JobDetailPage({
                 <CompanyLogo name={job.company_name} size="lg" />
                 <div>
                   <h1 className="font-display text-headline-lg text-on-surface">{job.title}</h1>
-                  <p className="mt-1 text-headline-sm text-secondary">{job.company_name}</p>
+                  <Link
+                    href={`/company/${job.company_slug}`}
+                    className="mt-1 block text-headline-sm text-secondary hover:text-primary"
+                  >
+                    {job.company_name}
+                  </Link>
                 </div>
               </div>
               <div className="text-right">

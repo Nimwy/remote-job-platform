@@ -27,7 +27,12 @@ export async function JobCard({ job }: { job: JobListItem }) {
           <h3 className="truncate pr-4 font-display text-headline-sm text-on-surface transition-colors group-hover:text-primary">
             {job.title}
           </h3>
-          <p className="truncate text-body-sm text-on-surface-variant">{job.company_name}</p>
+          <Link
+            href={`/company/${job.company_slug}`}
+            className="relative z-10 block truncate text-body-sm text-on-surface-variant hover:text-primary"
+          >
+            {job.company_name}
+          </Link>
         </div>
       </div>
 
