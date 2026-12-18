@@ -149,6 +149,35 @@ class ChatHistoryServiceIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void clampsConversationMessageLimitAtHardCap100() {
+        properties.setMaxConversationMessages(500);
+
+        UUID nearFull = UUID.randomUUID();
+        ChatConversationEntity ninetyNine = new ChatConversationEntity();
+        ninetyNine.setId(nearFull);
+        ninetyNine.setLocale("vi");
+        ninetyNine.setMessageCount(99);
+        ninetyNine.setLastDegraded(false);
+        conversationRepository.saveAndFlush(ninetyNine);
+
+        ChatSession rotated = historyService.resolveSession(nearFull);
+        assertThat(rotated.newConversation()).isTrue();
+        assertThat(rotated.conversationId()).isNotEqualTo(nearFull);
+
+        UUID fullAt98 = UUID.randomUUID();
+        ChatConversationEntity ninetyEight = new ChatConversationEntity();
+        ninetyEight.setId(fullAt98);
+        ninetyEight.setLocale("vi");
+        ninetyEight.setMessageCount(98);
+        ninetyEight.setLastDegraded(false);
+        conversationRepository.saveAndFlush(ninetyEight);
+
+        ChatSession resumed = historyService.resolveSession(fullAt98);
+        assertThat(resumed.newConversation()).isFalse();
+        assertThat(resumed.conversationId()).isEqualTo(fullAt98);
+    }
+
+    @Test
     void sessionHistoryOnlyContainsLastMaxHistoryMessages() {
         properties.setMaxHistory(2);
         ChatSession first = historyService.resolveSession(null);
