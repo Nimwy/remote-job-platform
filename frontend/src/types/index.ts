@@ -174,3 +174,56 @@ export interface Company {
   slug: string;
   job_count: number;
 }
+
+export interface AdminChatConversationSummary {
+  id: string;
+  created_at: string;
+  updated_at: string;
+  closed_at: string | null;
+  locale: string | null;
+  provider: string | null;
+  model: string | null;
+  prompt_profile: string | null;
+  message_count: number;
+  last_mode: string | null;
+  last_degraded: boolean;
+  has_degraded: boolean;
+  has_tools: boolean;
+  first_message: string | null;
+  last_message: string | null;
+}
+
+export interface AdminChatMessage {
+  id: number;
+  role: "user" | "assistant";
+  content: string;
+  citations: ChatCitation[];
+  provider: string | null;
+  model: string | null;
+  prompt_profile: string | null;
+  locale: string | null;
+  mode: string | null;
+  degraded: boolean;
+  latency_ms: number | null;
+  system_prompt: string | null;
+  tool_trace: unknown;
+  request_meta: unknown;
+  created_at: string;
+}
+
+export interface AdminChatConversationDetail {
+  id: string;
+  created_at: string;
+  updated_at: string;
+  closed_at: string | null;
+  locale: string | null;
+  provider: string | null;
+  model: string | null;
+  prompt_profile: string | null;
+  message_count: number;
+  last_mode: string | null;
+  last_degraded: boolean;
+  has_degraded: boolean;
+  has_tools: boolean;
+  messages: AdminChatMessage[];
+}

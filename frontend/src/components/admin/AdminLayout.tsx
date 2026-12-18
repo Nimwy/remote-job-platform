@@ -75,6 +75,12 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
           <SideLink href="/admin/users" label={t("manageHrNav")} icon="group" active={pathname === "/admin/users"} />
           <SideLink href="/admin/catalog" label={t("catalog")} icon="category" active={pathname === "/admin/catalog"} />
           <SideLink
+            href="/admin/chat-history"
+            label={t("chatHistoryNav")}
+            icon="forum"
+            active={pathname === "/admin/chat-history"}
+          />
+          <SideLink
             href="/admin/ai"
             label={t("aiSettingsNav")}
             icon="smart_toy"
