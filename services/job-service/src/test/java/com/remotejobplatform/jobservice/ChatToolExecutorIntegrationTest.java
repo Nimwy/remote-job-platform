@@ -110,6 +110,13 @@ class ChatToolExecutorIntegrationTest extends AbstractIntegrationTest {
         JsonNode companyCounts = statsJson.get("sections").get(0).get("counts");
         assertThat(companyCounts.get(0).get("name").asText()).isEqualTo("Corp");
         assertThat(companyCounts.get(0).get("count").asInt()).isEqualTo(3);
+        JsonNode salaryStats = statsJson.get("salary_stats");
+        assertThat(salaryStats).hasSize(1);
+        assertThat(salaryStats.get(0).get("currency").asText()).isEqualTo("USD");
+        assertThat(salaryStats.get(0).get("job_count").asInt()).isEqualTo(2);
+        assertThat(salaryStats.get(0).get("min").asInt()).isEqualTo(1000);
+        assertThat(salaryStats.get(0).get("max").asInt()).isEqualTo(2000);
+        assertThat(salaryStats.get(0).get("average").asInt()).isEqualTo(1750);
 
         ToolExecution byType = toolExecutor.execute("stats", "{\"group_by\":\"job_type\"}", 5);
         JsonNode typeCounts = mapper.readTree(byType.contentJson()).get("sections").get(0).get("counts");

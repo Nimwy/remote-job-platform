@@ -90,7 +90,7 @@ public class ChatToolExecutor {
                         Map.of("type", "object", "properties", countProperties)),
                 new ToolSpec(
                         "stats",
-                        "Aggregate public job counts by company, job type, category, location or overview, optionally filtered.",
+                        "Aggregate public job counts by company, job type, category, location or overview, optionally filtered, with salary summary by currency.",
                         Map.of("type", "object", "properties", statsProperties)),
                 new ToolSpec(
                         "list_companies",
@@ -167,10 +167,22 @@ public class ChatToolExecutor {
             item.put("counts", counts);
             sections.add(item);
         }
+        List<Map<String, Object>> salaryStats = outcome.salaryStats().stream()
+                .map(stats -> {
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("currency", stats.currency());
+                    row.put("job_count", stats.jobCount());
+                    row.put("min", stats.minSalary());
+                    row.put("max", stats.maxSalary());
+                    row.put("average", stats.avgSalary());
+                    return row;
+                })
+                .toList();
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("total", outcome.totalCount());
         result.put("filters", filterSummary(plan.criteria()));
         result.put("sections", sections);
+        result.put("salary_stats", salaryStats);
         return new ToolExecution("stats", toJson(result), List.of());
     }
 

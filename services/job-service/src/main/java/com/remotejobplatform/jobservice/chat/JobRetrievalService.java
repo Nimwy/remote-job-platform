@@ -1,6 +1,7 @@
 package com.remotejobplatform.jobservice.chat;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -8,6 +9,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
@@ -18,6 +20,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.remotejobplatform.jobservice.chat.ChatQueryPlan.GroupBy;
 import com.remotejobplatform.jobservice.chat.ChatQueryPlan.Kind;
+import com.remotejobplatform.jobservice.chat.RetrievalOutcome.RelaxedFilter;
+import com.remotejobplatform.jobservice.chat.RetrievalOutcome.SalaryStats;
 import com.remotejobplatform.jobservice.chat.RetrievalOutcome.StatsSection;
 import com.remotejobplatform.jobservice.dto.ContactInfo;
 import com.remotejobplatform.jobservice.dto.JobDetailResponse;
@@ -36,6 +40,13 @@ public class JobRetrievalService {
     private static final int EXPLICIT_MATCH_SCAN = 200;
     private static final int STATS_PAGE_SIZE = 200;
     private static final int STATS_MAX_PAGES = 25;
+    private static final List<RelaxedFilter> RELAXATION_ORDER = List.of(
+            RelaxedFilter.LOCATION,
+            RelaxedFilter.SALARY,
+            RelaxedFilter.COMPANY,
+            RelaxedFilter.JOB_TYPE);
+    private static final Set<String> SUPPORTED_JOB_TYPES = Set.of(
+            "fulltime", "parttime", "freelance", "contract");
 
     private final PublicJobQueryService publicJobQueryService;
     private final ChatQueryPlanner queryPlanner;
@@ -138,7 +149,100 @@ public class JobRetrievalService {
         List<JobContext> jobs = selected.values().stream()
                 .map(detail -> toContext(detail, false))
                 .toList();
+        if (jobs.isEmpty()
+                && !comparison
+                && !plan.detailRequested()
+                && !isUnsupportedJobType(plan.criteria().jobType())) {
+            RetrievalOutcome relaxed = retrieveWithRelaxation(plan);
+            if (relaxed != null) {
+                return relaxed;
+            }
+        }
+        if (plan.detailRequested() && jobs.size() == 1) {
+            JobContext match = jobs.getFirst();
+            JobDetailResponse detail = publicJobQueryService.findPublicDetailById(match.id()).orElse(null);
+            if (detail != null) {
+                return RetrievalOutcome.detail(plan, List.of(toContext(detail, true)));
+            }
+        }
         return RetrievalOutcome.search(plan, jobs);
+    }
+
+    private RetrievalOutcome retrieveWithRelaxation(ChatQueryPlan plan) {
+        JobSearchCriteria current = plan.criteria();
+        List<RelaxedFilter> relaxed = new ArrayList<>();
+        for (RelaxedFilter filter : RELAXATION_ORDER) {
+            if (!hasFilter(current, filter)) {
+                continue;
+            }
+            current = withoutFilter(current, filter);
+            relaxed.add(filter);
+            long total = publicJobQueryService.count(current);
+            if (total <= 0) {
+                continue;
+            }
+            List<Long> ids = publicJobQueryService
+                    .search(current, 1, plan.limit())
+                    .items()
+                    .stream()
+                    .map(JobListItemResponse::id)
+                    .toList();
+            List<JobContext> jobs = publicJobQueryService.findPublicDetailsByIds(ids).stream()
+                    .map(detail -> toContext(detail, false))
+                    .toList();
+            return new RetrievalOutcome(
+                    RetrievalOutcome.Kind.SEARCH,
+                    jobs,
+                    total,
+                    List.of(),
+                    plan,
+                    List.of(),
+                    relaxed);
+        }
+        return null;
+    }
+
+    private boolean isUnsupportedJobType(String jobType) {
+        if (jobType == null || jobType.isBlank()) {
+            return false;
+        }
+        return !SUPPORTED_JOB_TYPES.contains(jobType.trim().toLowerCase(Locale.ROOT));
+    }
+
+    private boolean hasFilter(JobSearchCriteria criteria, RelaxedFilter filter) {
+        return switch (filter) {
+            case LOCATION -> hasText(criteria.location());
+            case SALARY -> criteria.salaryMin() != null
+                    || criteria.salaryMax() != null
+                    || hasText(criteria.currency());
+            case COMPANY -> hasText(criteria.companySlug());
+            case JOB_TYPE -> hasText(criteria.jobType());
+        };
+    }
+
+    private JobSearchCriteria withoutFilter(JobSearchCriteria criteria, RelaxedFilter filter) {
+        return switch (filter) {
+            case LOCATION -> new JobSearchCriteria(
+                    criteria.q(), criteria.category(), criteria.tags(), criteria.jobType(),
+                    criteria.salaryMin(), criteria.salaryMax(), null, criteria.timezone(),
+                    criteria.companySlug(), criteria.sort(), criteria.keywords(),
+                    criteria.salaryRequired(), criteria.currency());
+            case SALARY -> new JobSearchCriteria(
+                    criteria.q(), criteria.category(), criteria.tags(), criteria.jobType(),
+                    null, null, criteria.location(), criteria.timezone(),
+                    criteria.companySlug(), criteria.sort(), criteria.keywords(),
+                    criteria.salaryRequired(), null);
+            case COMPANY -> new JobSearchCriteria(
+                    criteria.q(), criteria.category(), criteria.tags(), criteria.jobType(),
+                    criteria.salaryMin(), criteria.salaryMax(), criteria.location(),
+                    criteria.timezone(), null, criteria.sort(), criteria.keywords(),
+                    criteria.salaryRequired(), criteria.currency());
+            case JOB_TYPE -> new JobSearchCriteria(
+                    criteria.q(), criteria.category(), criteria.tags(), null,
+                    criteria.salaryMin(), criteria.salaryMax(), criteria.location(),
+                    criteria.timezone(), criteria.companySlug(), criteria.sort(),
+                    criteria.keywords(), criteria.salaryRequired(), criteria.currency());
+        };
     }
 
     /**
@@ -203,7 +307,64 @@ public class JobRetrievalService {
             sections.add(new StatsSection(plan.groupBy(),
                     countBy(items, item -> groupKey(plan.groupBy(), item))));
         }
-        return new RetrievalOutcome(RetrievalOutcome.Kind.STATS, List.of(), total, sections, plan);
+        return new RetrievalOutcome(
+                RetrievalOutcome.Kind.STATS,
+                List.of(),
+                total,
+                sections,
+                plan,
+                computeSalaryStats(items),
+                List.of());
+    }
+
+    private List<SalaryStats> computeSalaryStats(List<JobListItemResponse> items) {
+        Map<String, SalaryAccumulator> byCurrency = new LinkedHashMap<>();
+        for (JobListItemResponse item : items) {
+            if (item.salaryMin() == null && item.salaryMax() == null) {
+                continue;
+            }
+            String currency = hasText(item.currency())
+                    ? item.currency().trim().toUpperCase(Locale.ROOT)
+                    : "";
+            BigDecimal low = item.salaryMin() != null ? item.salaryMin() : item.salaryMax();
+            BigDecimal high = item.salaryMax() != null ? item.salaryMax() : item.salaryMin();
+            byCurrency.computeIfAbsent(currency, key -> new SalaryAccumulator()).add(low, high);
+        }
+        List<Map.Entry<String, SalaryAccumulator>> entries = new ArrayList<>(byCurrency.entrySet());
+        entries.sort(Comparator
+                .<Map.Entry<String, SalaryAccumulator>>comparingLong(entry -> entry.getValue().count)
+                .reversed()
+                .thenComparing(Map.Entry::getKey));
+        List<SalaryStats> stats = new ArrayList<>();
+        for (Map.Entry<String, SalaryAccumulator> entry : entries) {
+            stats.add(entry.getValue().toStats(entry.getKey()));
+        }
+        return stats;
+    }
+
+    private static final class SalaryAccumulator {
+        private long count;
+        private BigDecimal min;
+        private BigDecimal max;
+        private BigDecimal sumMid = BigDecimal.ZERO;
+
+        void add(BigDecimal low, BigDecimal high) {
+            count++;
+            min = min == null || low.compareTo(min) < 0 ? low : min;
+            max = max == null || high.compareTo(max) > 0 ? high : max;
+            sumMid = sumMid.add(low.add(high).divide(BigDecimal.valueOf(2), 2, RoundingMode.HALF_UP));
+        }
+
+        SalaryStats toStats(String currency) {
+            BigDecimal average = count == 0
+                    ? null
+                    : sumMid.divide(BigDecimal.valueOf(count), 0, RoundingMode.HALF_UP);
+            return new SalaryStats(currency, count, min, max, average);
+        }
+    }
+
+    private boolean hasText(String value) {
+        return value != null && !value.isBlank();
     }
 
     private List<JobListItemResponse> listAll(JobSearchCriteria criteria) {
@@ -332,7 +493,7 @@ public class JobRetrievalService {
         if (ids == null || ids.isEmpty()) {
             return List.of();
         }
-        int size = Math.max(1, Math.min(maxJobs, 5));
+        int size = Math.max(1, Math.min(maxJobs, 10));
         List<Long> orderedIds = ids.stream()
                 .filter(id -> id != null && id > 0)
                 .distinct()
@@ -351,7 +512,7 @@ public class JobRetrievalService {
         }
         String normalized = ChatQueryAnalyzer.normalizeKey(text);
         return findExplicitlyMentionedJobs(normalized).stream()
-                .limit(Math.max(1, Math.min(maxJobs, 5)))
+                .limit(Math.max(1, Math.min(maxJobs, 10)))
                 .map(detail -> toContext(detail, true))
                 .toList();
     }

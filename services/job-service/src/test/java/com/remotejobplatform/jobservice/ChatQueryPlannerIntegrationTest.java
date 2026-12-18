@@ -18,6 +18,8 @@ import com.remotejobplatform.jobservice.chat.ChatQueryPlanner;
 import com.remotejobplatform.jobservice.chat.JobRetrievalService;
 import com.remotejobplatform.jobservice.chat.JobRetrievalService.JobContext;
 import com.remotejobplatform.jobservice.chat.RetrievalOutcome;
+import com.remotejobplatform.jobservice.chat.RetrievalOutcome.RelaxedFilter;
+import com.remotejobplatform.jobservice.chat.RetrievalOutcome.SalaryStats;
 import com.remotejobplatform.jobservice.chat.RetrievalOutcome.StatsSection;
 
 class ChatQueryPlannerIntegrationTest extends AbstractIntegrationTest {
@@ -320,6 +322,7 @@ class ChatQueryPlannerIntegrationTest extends AbstractIntegrationTest {
         RetrievalOutcome intern = retrievalService.retrieveOutcome("job thực tập lương cao nhất", 5);
         assertThat(intern.plan().jobType()).isEqualTo("internship");
         assertThat(intern.jobs()).isEmpty();
+        assertThat(intern.relaxedFilters()).isEmpty();
     }
 
     @Test
@@ -406,6 +409,107 @@ class ChatQueryPlannerIntegrationTest extends AbstractIntegrationTest {
                 "job ở HCM lương cao nhất", 5);
         assertThat(outcome.plan().locationName()).isEqualTo("Ho Chi Minh");
         assertThat(outcome.jobs()).extracting(JobContext::slug).containsExactly("hcm-backend");
+    }
+
+    @Test
+    void relaxesFiltersStepwiseWhileKeepingOriginalPlanAndCoreTerms() {
+        insertJob(1001L, "backend", "hanoi-fulltime", "Hanoi Fulltime", "fulltime", "Ha Noi",
+                "1000", "2000", 0, "approved", "java");
+        insertJob(1001L, "backend", "danang-parttime", "Da Nang Parttime", "parttime", "Da Nang",
+                "600", "1000", 0, "approved", "java");
+        insertCompany(2001L, "TechNova");
+        insertJob(2001L, "backend", "technova-fulltime", "TechNova Fulltime", "fulltime", "Remote",
+                "3000", "4000", 0, "approved");
+        insertJob(1001L, "backend", "corp-parttime", "Corp Parttime", "parttime", "Remote",
+                "700", "1100", 0, "approved");
+
+        RetrievalOutcome locationRelaxed = retrievalService.retrieveOutcome(
+                "job Java part-time ở Hà Nội lương cao nhất", 5);
+        assertThat(locationRelaxed.relaxedFilters()).containsExactly(RelaxedFilter.LOCATION);
+        assertThat(locationRelaxed.plan().locationName()).isEqualTo("Ha Noi");
+        assertThat(locationRelaxed.plan().criteria().location()).isEqualTo("Ha Noi");
+        assertThat(locationRelaxed.plan().jobType()).isEqualTo("parttime");
+        assertThat(locationRelaxed.plan().tagNames()).contains("Java");
+        assertThat(locationRelaxed.jobs()).extracting(JobContext::slug)
+                .containsExactly("danang-parttime");
+
+        RetrievalOutcome salaryRelaxed = retrievalService.retrieveOutcome(
+                "job Java part-time ở Hà Nội lương trên 5000 USD", 5);
+        assertThat(salaryRelaxed.relaxedFilters())
+                .containsExactly(RelaxedFilter.LOCATION, RelaxedFilter.SALARY);
+        assertThat(salaryRelaxed.plan().locationName()).isEqualTo("Ha Noi");
+        assertThat(salaryRelaxed.plan().salaryMin()).isEqualByComparingTo("5000");
+        assertThat(salaryRelaxed.plan().criteria().currency()).isEqualTo("USD");
+        assertThat(salaryRelaxed.jobs()).extracting(JobContext::slug)
+                .containsExactly("danang-parttime");
+
+        RetrievalOutcome companyRelaxed = retrievalService.retrieveOutcome(
+                "job part-time của TechNova lương cao nhất", 5);
+        assertThat(companyRelaxed.relaxedFilters()).containsExactly(RelaxedFilter.COMPANY);
+        assertThat(companyRelaxed.plan().companyName()).isEqualTo("TechNova");
+        assertThat(companyRelaxed.plan().criteria().companySlug()).isEqualTo("technova");
+        assertThat(companyRelaxed.jobs().getFirst().slug()).isEqualTo("corp-parttime");
+
+        RetrievalOutcome typeRelaxed = retrievalService.retrieveOutcome(
+                "job Java contract lương cao nhất", 5);
+        assertThat(typeRelaxed.relaxedFilters()).containsExactly(RelaxedFilter.JOB_TYPE);
+        assertThat(typeRelaxed.plan().jobType()).isEqualTo("contract");
+        assertThat(typeRelaxed.jobs()).extracting(JobContext::slug)
+                .contains("hanoi-fulltime", "danang-parttime");
+    }
+
+    @Test
+    void computesSalaryStatsPerCurrencyAndIgnoresJobsWithoutSalary() {
+        RetrievalOutcome stats = retrievalService.retrieveOutcome("thống kê job", 5);
+        assertThat(stats.salaryStats()).hasSize(1);
+        SalaryStats usd = stats.salaryStats().getFirst();
+        assertThat(usd.currency()).isEqualTo("USD");
+        assertThat(usd.jobCount()).isEqualTo(2);
+        assertThat(usd.minSalary()).isEqualByComparingTo("1000");
+        assertThat(usd.maxSalary()).isEqualByComparingTo("2000");
+        assertThat(usd.avgSalary()).isEqualByComparingTo("1750");
+
+        insertJobWithCurrency(1001L, "backend", "vnd-salary", "VND Salary Job", "fulltime",
+                "Remote", "5000000", "6000000", "VND", 0, "approved");
+        RetrievalOutcome both = retrievalService.retrieveOutcome("thống kê job", 5);
+        assertThat(both.totalCount()).isEqualTo(4);
+        assertThat(both.salaryStats()).extracting(SalaryStats::currency)
+                .containsExactly("USD", "VND");
+        SalaryStats vnd = both.salaryStats().get(1);
+        assertThat(vnd.jobCount()).isEqualTo(1);
+        assertThat(vnd.minSalary()).isEqualByComparingTo("5000000");
+        assertThat(vnd.maxSalary()).isEqualByComparingTo("6000000");
+        assertThat(vnd.avgSalary()).isEqualByComparingTo("5500000");
+    }
+
+    @Test
+    void treatsCompanyListingQuestionsAsCompanyStats() {
+        RetrievalOutcome vi = retrievalService.retrieveOutcome(
+                "Có những công ty nào đang tuyển dụng?", 5);
+        assertThat(vi.kind()).isEqualTo(RetrievalOutcome.Kind.STATS);
+        assertThat(vi.plan().groupBy()).isEqualTo(ChatQueryPlan.GroupBy.COMPANY);
+        assertThat(vi.plan().criteria().keywords()).isEmpty();
+        assertThat(vi.totalCount()).isEqualTo(3);
+        assertThat(vi.statsSections().getFirst().counts()).containsEntry("Corp", 3L);
+
+        RetrievalOutcome en = retrievalService.retrieveOutcome("Which companies are hiring?", 5);
+        assertThat(en.kind()).isEqualTo(RetrievalOutcome.Kind.STATS);
+        assertThat(en.plan().groupBy()).isEqualTo(ChatQueryPlan.GroupBy.COMPANY);
+        assertThat(en.plan().criteria().keywords()).isEmpty();
+        assertThat(en.totalCount()).isEqualTo(3);
+    }
+
+    @Test
+    void detailWithSingleFilteredMatchReturnsFullPublicDetailWithContacts() {
+        RetrievalOutcome detail = retrievalService.retrieveOutcome("Chi tiết job backend", 5);
+        assertThat(detail.kind()).isEqualTo(RetrievalOutcome.Kind.DETAIL);
+        assertThat(detail.plan().detailRequested()).isTrue();
+        assertThat(detail.plan().categoryName()).isEqualTo("Backend");
+        assertThat(detail.jobs()).extracting(JobContext::slug).containsExactly("java-developer");
+        JobContext job = detail.jobs().getFirst();
+        assertThat(job.requirements()).isEqualTo("3+ years Java");
+        assertThat(job.contacts()).anyMatch(contact ->
+                contact.channel().equals("email") && contact.value().equals("hr@example.com"));
     }
 
     @Test

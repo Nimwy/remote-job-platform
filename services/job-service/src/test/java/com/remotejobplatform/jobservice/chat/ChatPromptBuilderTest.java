@@ -113,6 +113,22 @@ class ChatPromptBuilderTest {
     }
 
     @Test
+    void relaxationAddonExplainsRelaxedFiltersAndIsLocalized() {
+        String viLocal = builder.relaxationAddon(
+                PromptProfile.LOCAL, "vi", List.of("địa điểm Hà Nội", "lương từ 5000"));
+        String enExternal = builder.relaxationAddon(
+                PromptProfile.EXTERNAL, "en", List.of("location Ha Noi", "salary from 5000"));
+
+        assertThat(viLocal)
+                .contains("Lưu ý nới bộ lọc", "địa điểm Hà Nội", "lương từ 5000",
+                        "không khẳng định là khớp chính xác");
+        assertThat(enExternal)
+                .contains("Filter relaxation notice (strict)", "location Ha Noi", "salary from 5000",
+                        "never claim these jobs match");
+        assertThat(builder.relaxationAddon(PromptProfile.LOCAL, "vi", List.of())).isEmpty();
+    }
+
+    @Test
     void toolCallingAddonCoversToolsGuardrailsAndLanguage() {
         String vi = builder.toolCallingAddon(PromptProfile.EXTERNAL, "vi");
         String en = builder.toolCallingAddon(PromptProfile.EXTERNAL, "en");

@@ -26,6 +26,8 @@ import com.remotejobplatform.jobservice.chat.ChatSettingsService.ResolvedChatSet
 import com.remotejobplatform.jobservice.chat.ChatToolCallingService.ToolChatResult;
 import com.remotejobplatform.jobservice.chat.ChatToolCallingService.ToolTraceEntry;
 import com.remotejobplatform.jobservice.chat.JobRetrievalService.JobContext;
+import com.remotejobplatform.jobservice.chat.RetrievalOutcome.RelaxedFilter;
+import com.remotejobplatform.jobservice.chat.RetrievalOutcome.SalaryStats;
 import com.remotejobplatform.jobservice.chat.RetrievalOutcome.StatsSection;
 import com.remotejobplatform.jobservice.chat.dto.ChatRequest;
 import com.remotejobplatform.jobservice.chat.dto.ChatResponse;
@@ -128,7 +130,8 @@ public class ChatService {
                     && isDeterministicListRequest(request.message(), outcome.plan(), comparison, followUp)) {
                 int target = displayTargetCount(outcome.plan());
                 List<JobContext> displayed = outcome.jobs().stream().limit(target).toList();
-                String answer = listAnswer(language, outcome.plan(), displayed, target);
+                String answer = listAnswer(language, outcome.plan(), displayed, target,
+                        outcome.relaxedFilters());
                 String mode = outcome.plan().sortMode() == SortMode.NEWEST ? "LIST" : "RANKING";
                 String systemPrompt = promptBuilder.build(
                         profile,
@@ -138,6 +141,7 @@ public class ChatService {
                         null);
                 Map<String, Object> meta = deterministicMeta(storedHistoryCount);
                 putPlanMeta(meta, outcome.plan());
+                putRelaxationMeta(meta, outcome);
                 meta.put("list_answer", true);
                 return persistAndRespond(activeSession, request, language, answer, toCitations(displayed),
                         mode, false, systemPrompt, traceProvider, traceModel, traceProfile,
@@ -154,6 +158,11 @@ public class ChatService {
             addons.add(promptBuilder.followUpAddon(profile, language));
         } else if (outcome != null && outcome.kind() == RetrievalOutcome.Kind.DETAIL) {
             addons.add(promptBuilder.detailAddon(profile, language));
+        }
+        if (outcome != null && !outcome.relaxedFilters().isEmpty()) {
+            List<String> relaxedLabels = relaxedFilterLabels(
+                    outcome.plan(), outcome.relaxedFilters(), language);
+            addons.add(promptBuilder.relaxationAddon(profile, language, relaxedLabels));
         }
         String intentAddon = addons.isEmpty() ? null : String.join("\n\n", addons);
         String baseSystemPrompt = promptBuilder.build(
@@ -189,6 +198,7 @@ public class ChatService {
                 Map<String, Object> meta = turnMeta(true, toolResult.toolUsed(), false, storedHistoryCount);
                 putIntentMeta(meta, comparison, followUp, outcome);
                 putPlanMeta(meta, outcome != null ? outcome.plan() : null);
+                putRelaxationMeta(meta, outcome);
                 return persistAndRespond(activeSession, request, language, answer, toCitations(finalJobs),
                         mode, false, toolPrompt, traceProvider, traceModel, traceProfile,
                         toolResult.toolTrace(), meta, startedNanos);
@@ -204,6 +214,7 @@ public class ChatService {
             Map<String, Object> meta = turnMeta(useTools, false, toolFallback, storedHistoryCount);
             putIntentMeta(meta, comparison, followUp, outcome);
             putPlanMeta(meta, outcome != null ? outcome.plan() : null);
+            putRelaxationMeta(meta, outcome);
             return persistAndRespond(activeSession, request, language, answer, citations,
                     normalMode, false, baseSystemPrompt, traceProvider, traceModel, traceProfile,
                     List.of(), meta, startedNanos);
@@ -212,6 +223,7 @@ public class ChatService {
             Map<String, Object> meta = turnMeta(useTools, false, toolFallback, storedHistoryCount);
             putIntentMeta(meta, comparison, followUp, outcome);
             putPlanMeta(meta, outcome != null ? outcome.plan() : null);
+            putRelaxationMeta(meta, outcome);
             meta.put("provider_error", true);
             return persistAndRespond(activeSession, request, language, fallbackAnswer(language), citations,
                     normalMode, true, baseSystemPrompt, traceProvider, traceModel, traceProfile,
@@ -315,6 +327,15 @@ public class ChatService {
             planMeta.put("currency", plan.criteria().currency());
         }
         meta.put("plan", planMeta);
+    }
+
+    private void putRelaxationMeta(Map<String, Object> meta, RetrievalOutcome outcome) {
+        if (outcome == null || outcome.relaxedFilters().isEmpty()) {
+            return;
+        }
+        meta.put("relaxed_filters", outcome.relaxedFilters().stream()
+                .map(filter -> filter.name().toLowerCase(Locale.ROOT))
+                .toList());
     }
 
     private boolean hasText(String value) {
@@ -422,9 +443,11 @@ public class ChatService {
     private String listAnswer(String language,
                               ChatQueryPlan plan,
                               List<JobContext> displayed,
-                              int target) {
+                              int target,
+                              List<RelaxedFilter> relaxedFilters) {
         boolean en = "en".equals(language);
-        List<String> filters = filterLabels(plan, language);
+        List<String> filters = filterLabels(plan, language, relaxedFilters);
+        List<String> relaxedLabels = relaxedFilterLabels(plan, relaxedFilters, language);
         String filterSuffix = filters.isEmpty()
                 ? ""
                 : " (" + String.join(", ", filters) + ").";
@@ -479,6 +502,14 @@ public class ChatService {
             builder.append(" (").append(String.join(", ", filters)).append(')');
         }
         builder.append(":\n");
+        if (!relaxedLabels.isEmpty()) {
+            builder.append(en
+                    ? "No exact match; relaxed filters: " + String.join(", ", relaxedLabels)
+                            + ". Showing broader results.\n"
+                    : "Không có kết quả khớp chính xác; đã nới điều kiện: "
+                            + String.join(", ", relaxedLabels)
+                            + ". Dưới đây là kết quả gần nhất.\n");
+        }
         for (JobContext job : displayed) {
             builder.append(describeListJob(language, job)).append('\n');
         }
@@ -645,6 +676,7 @@ public class ChatService {
                         .append(formatCountsInline(section, en))
                         .append('\n');
             }
+            appendSalaryStats(answer, outcome.salaryStats(), en);
             return answer.toString().trim();
         }
 
@@ -658,13 +690,46 @@ public class ChatService {
         for (StatsSection section : outcome.statsSections()) {
             appendStatsLines(answer, section, en);
         }
+        appendSalaryStats(answer, outcome.salaryStats(), en);
         return answer.toString().trim();
     }
 
+    private void appendSalaryStats(StringBuilder answer, List<SalaryStats> salaryStats, boolean en) {
+        if (salaryStats == null || salaryStats.isEmpty()) {
+            return;
+        }
+        answer.append('\n')
+                .append(en ? "Salary statistics (by currency):" : "Thống kê mức lương (theo tiền tệ):")
+                .append('\n');
+        for (SalaryStats stats : salaryStats) {
+            String currency = hasText(stats.currency())
+                    ? stats.currency()
+                    : (en ? "Unspecified" : "Không xác định");
+            answer.append("- ")
+                    .append(currency)
+                    .append(": ")
+                    .append(stats.jobCount())
+                    .append(en ? (stats.jobCount() == 1 ? " job" : " jobs") : " tin")
+                    .append(en ? " with salary, min " : " có lương, thấp nhất ")
+                    .append(formatAmount(stats.minSalary()))
+                    .append(en ? ", max " : ", cao nhất ")
+                    .append(formatAmount(stats.maxSalary()))
+                    .append(en ? ", average " : ", trung bình ")
+                    .append(formatAmount(stats.avgSalary()))
+                    .append('\n');
+        }
+    }
+
     private List<String> filterLabels(ChatQueryPlan plan, String language) {
+        return filterLabels(plan, language, List.of());
+    }
+
+    private List<String> filterLabels(ChatQueryPlan plan,
+                                      String language,
+                                      List<RelaxedFilter> relaxedFilters) {
         boolean en = "en".equals(language);
         List<String> parts = new ArrayList<>();
-        if (plan.companyName() != null) {
+        if (plan.companyName() != null && !relaxedFilters.contains(RelaxedFilter.COMPANY)) {
             parts.add((en ? "company " : "công ty ") + plan.companyName());
         }
         if (plan.categoryName() != null) {
@@ -673,24 +738,67 @@ public class ChatService {
         if (plan.tagNames() != null && !plan.tagNames().isEmpty()) {
             parts.add((en ? "skills " : "kỹ năng ") + String.join(", ", plan.tagNames()));
         }
-        if (plan.jobType() != null) {
+        if (plan.jobType() != null && !relaxedFilters.contains(RelaxedFilter.JOB_TYPE)) {
             parts.add((en ? "type " : "hình thức ") + promptBuilder.formatJobType(plan.jobType()));
         }
-        if (plan.locationName() != null) {
+        if (plan.locationName() != null && !relaxedFilters.contains(RelaxedFilter.LOCATION)) {
             parts.add((en ? "location " : "địa điểm ") + plan.locationName());
         }
-        if (plan.criteria() != null && hasText(plan.criteria().currency())) {
-            parts.add((en ? "currency " : "tiền tệ ") + plan.criteria().currency());
+        if (!relaxedFilters.contains(RelaxedFilter.SALARY)) {
+            if (plan.criteria() != null && hasText(plan.criteria().currency())) {
+                parts.add((en ? "currency " : "tiền tệ ") + plan.criteria().currency());
+            }
+            if (plan.salaryMin() != null && plan.salaryMax() != null) {
+                parts.add((en ? "salary " : "lương ")
+                        + formatAmount(plan.salaryMin()) + " - " + formatAmount(plan.salaryMax()));
+            } else if (plan.salaryMin() != null) {
+                parts.add(en ? "salary from " + formatAmount(plan.salaryMin())
+                        : "lương từ " + formatAmount(plan.salaryMin()));
+            } else if (plan.salaryMax() != null) {
+                parts.add(en ? "salary up to " + formatAmount(plan.salaryMax())
+                        : "lương tối đa " + formatAmount(plan.salaryMax()));
+            }
         }
-        if (plan.salaryMin() != null && plan.salaryMax() != null) {
-            parts.add((en ? "salary " : "lương ")
-                    + formatAmount(plan.salaryMin()) + " - " + formatAmount(plan.salaryMax()));
-        } else if (plan.salaryMin() != null) {
-            parts.add(en ? "salary from " + formatAmount(plan.salaryMin())
-                    : "lương từ " + formatAmount(plan.salaryMin()));
-        } else if (plan.salaryMax() != null) {
-            parts.add(en ? "salary up to " + formatAmount(plan.salaryMax())
-                    : "lương tối đa " + formatAmount(plan.salaryMax()));
+        return parts;
+    }
+
+    private List<String> relaxedFilterLabels(ChatQueryPlan plan,
+                                             List<RelaxedFilter> relaxedFilters,
+                                             String language) {
+        if (relaxedFilters == null || relaxedFilters.isEmpty()) {
+            return List.of();
+        }
+        boolean en = "en".equals(language);
+        List<String> parts = new ArrayList<>();
+        for (RelaxedFilter filter : relaxedFilters) {
+            switch (filter) {
+                case LOCATION -> parts.add(plan != null && hasText(plan.locationName())
+                        ? (en ? "location " : "địa điểm ") + plan.locationName()
+                        : (en ? "location" : "địa điểm"));
+                case SALARY -> {
+                    if (plan != null && plan.criteria() != null && hasText(plan.criteria().currency())) {
+                        parts.add((en ? "currency " : "tiền tệ ") + plan.criteria().currency());
+                    }
+                    if (plan != null && plan.salaryMin() != null && plan.salaryMax() != null) {
+                        parts.add((en ? "salary " : "lương ")
+                                + formatAmount(plan.salaryMin()) + " - " + formatAmount(plan.salaryMax()));
+                    } else if (plan != null && plan.salaryMin() != null) {
+                        parts.add(en ? "salary from " + formatAmount(plan.salaryMin())
+                                : "lương từ " + formatAmount(plan.salaryMin()));
+                    } else if (plan != null && plan.salaryMax() != null) {
+                        parts.add(en ? "salary up to " + formatAmount(plan.salaryMax())
+                                : "lương tối đa " + formatAmount(plan.salaryMax()));
+                    } else if (parts.stream().noneMatch(part -> part.startsWith(en ? "currency " : "tiền tệ "))) {
+                        parts.add(en ? "salary" : "mức lương");
+                    }
+                }
+                case COMPANY -> parts.add(plan != null && hasText(plan.companyName())
+                        ? (en ? "company " : "công ty ") + plan.companyName()
+                        : (en ? "company" : "công ty"));
+                case JOB_TYPE -> parts.add(plan != null && hasText(plan.jobType())
+                        ? (en ? "type " : "hình thức ") + promptBuilder.formatJobType(plan.jobType())
+                        : (en ? "employment type" : "hình thức làm việc"));
+            }
         }
         return parts;
     }

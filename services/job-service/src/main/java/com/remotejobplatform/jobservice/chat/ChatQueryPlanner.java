@@ -72,7 +72,8 @@ public class ChatQueryPlanner {
             "ban", "freelance", "contract", "hop", "dong", "internship",
             "it", "jobs", "opening", "openings", "role", "roles", "vacancy", "vacancies",
             "give", "tell", "provide", "get", "want", "would", "like", "know", "see", "help",
-            "overview", "summary", "summarize", "statistic", "quan"));
+            "overview", "summary", "summarize", "statistic", "quan",
+            "dang", "cac", "company", "companies", "hiring"));
 
     private static final Pattern TOP_LIMIT_PATTERN = Pattern.compile(
             "(?:^| )top\\s*(\\d{1,2})(?= |$)");
@@ -173,9 +174,13 @@ public class ChatQueryPlanner {
                 ? cap
                 : Math.max(1, Math.min(requestedLimit, cap));
 
+        CompanyResponse company = detectCompany(normalized);
         Kind kind = Kind.SEARCH;
         GroupBy groupBy = GroupBy.OVERVIEW;
-        if (isStatsQuery(padded)) {
+        if (company == null && isCompanyListQuery(padded)) {
+            kind = Kind.STATS;
+            groupBy = GroupBy.COMPANY;
+        } else if (isStatsQuery(padded)) {
             kind = Kind.STATS;
             groupBy = detectGroupBy(padded);
         } else if (isCountQuery(padded)) {
@@ -186,7 +191,6 @@ public class ChatQueryPlanner {
 
         SalaryRange salary = parseSalary(rawLower, normalized);
         String jobType = detectJobType(normalized);
-        CompanyResponse company = detectCompany(normalized);
         Category category = detectCategory(normalized);
         List<Tag> matchedTags = detectTags(normalized);
         String location = detectLocation(normalized);
@@ -769,6 +773,15 @@ public class ChatQueryPlanner {
                 " theo tung cong ty ", " by company ", " moi cong ty ", " each company ",
                 " theo hinh thuc ", " theo loai hinh ", " by job type ", " by employment ",
                 " theo danh muc ", " by category ", " theo dia diem ", " by location ");
+    }
+
+    private boolean isCompanyListQuery(String padded) {
+        return containsAny(padded,
+                " cong ty nao ", " cong ty dang tuyen ", " cong ty tuyen dung ",
+                " nhung cong ty ", " cac cong ty ", " danh sach cong ty ",
+                " bao nhieu cong ty ", " company nao ",
+                " list companies ", " companies ", " which companies ",
+                " what companies ", " how many companies ", " hiring companies ");
     }
 
     private boolean isCountQuery(String padded) {

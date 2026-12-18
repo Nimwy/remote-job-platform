@@ -268,6 +268,40 @@ public class ChatPromptBuilder {
                 """.trim();
     }
 
+    public String relaxationAddon(PromptProfile profile, String language, List<String> relaxedFilters) {
+        if (relaxedFilters == null || relaxedFilters.isEmpty()) {
+            return "";
+        }
+        String joined = String.join(", ", relaxedFilters);
+        boolean english = "en".equals(language);
+        if (profile == PromptProfile.LOCAL) {
+            if (english) {
+                return """
+                        Relaxed filter notice:
+                        - No job matched every filter. The backend relaxed: %s.
+                        - JOBS shows broader results. Tell the user clearly which filters were relaxed and do not claim exact matches.
+                        """.formatted(joined).trim();
+            }
+            return """
+                    Lưu ý nới bộ lọc:
+                    - Không có job khớp toàn bộ bộ lọc. Backend đã nới: %s.
+                    - JOBS là kết quả rộng hơn. Hãy nói rõ điều kiện đã nới và không khẳng định là khớp chính xác.
+                    """.formatted(joined).trim();
+        }
+        if (english) {
+            return """
+                    Filter relaxation notice (strict):
+                    - No job matched all requested filters. The backend relaxed: %s.
+                    - JOBS contains broader results only. State clearly which filters were relaxed; never claim these jobs match the relaxed criteria exactly.
+                    """.formatted(joined).trim();
+        }
+        return """
+                Lưu ý nới bộ lọc (chặt chẽ):
+                - Không có tin nào khớp toàn bộ bộ lọc yêu cầu. Backend đã nới: %s.
+                - JOBS chỉ là kết quả rộng hơn. Nêu rõ điều kiện đã nới; không khẳng định các tin này khớp chính xác điều kiện đã nới bỏ.
+                """.formatted(joined).trim();
+    }
+
     public String toolCallingAddon(PromptProfile profile, String language) {
         boolean english = "en".equals(language);
         if (english) {

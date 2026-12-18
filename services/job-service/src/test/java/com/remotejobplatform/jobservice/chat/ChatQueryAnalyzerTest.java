@@ -49,12 +49,21 @@ class ChatQueryAnalyzerTest {
         assertThat(ChatQueryAnalyzer.isFollowUpReference("cho tôi link job thứ 2")).isTrue();
         assertThat(ChatQueryAnalyzer.isFollowUpReference("what are the requirements of that job?")).isTrue();
         assertThat(ChatQueryAnalyzer.isFollowUpReference("the second job sounds good")).isTrue();
+        assertThat(ChatQueryAnalyzer.isFollowUpReference("job thứ 5 lương bao nhiêu?")).isTrue();
+        assertThat(ChatQueryAnalyzer.isFollowUpReference("job số 3 yêu cầu gì?")).isTrue();
+        assertThat(ChatQueryAnalyzer.isFollowUpReference("job thứ 10 có gì?")).isTrue();
+        assertThat(ChatQueryAnalyzer.isFollowUpReference("the tenth job requirements?")).isTrue();
+        assertThat(ChatQueryAnalyzer.isFollowUpReference("lương của nó thế nào?")).isTrue();
         assertThat(ChatQueryAnalyzer.isFollowUpReference("Tìm việc Java remote")).isFalse();
         assertThat(ChatQueryAnalyzer.isFollowUpReference("So sánh job Java và job Python")).isFalse();
 
         assertThat(ChatQueryAnalyzer.referenceOrdinal("job đầu tiên yêu cầu gì?")).isZero();
         assertThat(ChatQueryAnalyzer.referenceOrdinal("cho tôi link job thứ 2")).isEqualTo(1);
         assertThat(ChatQueryAnalyzer.referenceOrdinal("the third job please")).isEqualTo(2);
+        assertThat(ChatQueryAnalyzer.referenceOrdinal("job thứ 5 lương bao nhiêu?")).isEqualTo(4);
+        assertThat(ChatQueryAnalyzer.referenceOrdinal("job số 3 yêu cầu gì?")).isEqualTo(2);
+        assertThat(ChatQueryAnalyzer.referenceOrdinal("job thứ 10 có gì?")).isEqualTo(9);
+        assertThat(ChatQueryAnalyzer.referenceOrdinal("the tenth job requirements?")).isEqualTo(9);
         assertThat(ChatQueryAnalyzer.referenceOrdinal("job đó yêu cầu gì?")).isNull();
     }
 

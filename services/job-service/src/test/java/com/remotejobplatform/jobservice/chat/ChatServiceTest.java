@@ -29,6 +29,8 @@ import com.remotejobplatform.jobservice.chat.ChatHistoryService.StoredMessage;
 import com.remotejobplatform.jobservice.chat.ChatPromptBuilder.PromptProfile;
 import com.remotejobplatform.jobservice.chat.ChatToolCallingService.ToolTraceEntry;
 import com.remotejobplatform.jobservice.chat.JobRetrievalService.JobContext;
+import com.remotejobplatform.jobservice.chat.RetrievalOutcome.RelaxedFilter;
+import com.remotejobplatform.jobservice.chat.RetrievalOutcome.SalaryStats;
 import com.remotejobplatform.jobservice.chat.RetrievalOutcome.StatsSection;
 import com.remotejobplatform.jobservice.chat.dto.ChatRequest;
 import com.remotejobplatform.jobservice.chat.dto.Citation;
@@ -212,6 +214,28 @@ class ChatServiceTest {
     }
 
     @Test
+    void resolvesFifthOrdinalFollowUpToSelectedCitation() {
+        when(retrieval.retrieveDetailedByIds(List.of(11L), 5)).thenReturn(List.of(job(11L)));
+        when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList()))
+                .thenReturn("Trả lời job 5");
+
+        ChatSession session = new ChatSession(UUID.randomUUID(), false, List.of(
+                new StoredMessage("assistant", "Danh sách", List.of(
+                        new Citation(7L, "Job 1", "/jobs/job-7"),
+                        new Citation(8L, "Job 2", "/jobs/job-8"),
+                        new Citation(9L, "Job 3", "/jobs/job-9"),
+                        new Citation(10L, "Job 4", "/jobs/job-10"),
+                        new Citation(11L, "Job 5", "/jobs/job-11")))
+        ));
+        ChatResponse response = service.chat(
+                new ChatRequest("job thứ 5 lương bao nhiêu?", "vi"), session);
+
+        verify(retrieval).retrieveDetailedByIds(List.of(11L), 5);
+        assertThat(response.citations()).hasSize(1);
+        assertThat(response.citations().getFirst().id()).isEqualTo(11L);
+    }
+
+    @Test
     void fallsBackToStoredHistoryTextWhenCitationsAreMissing() {
         when(retrieval.retrieveDetailedFromText("AI/LLM Engineer tại DataForge", 5))
                 .thenReturn(List.of(job()));
@@ -301,14 +325,19 @@ class ChatServiceTest {
         counts.put("CloudMinds", 2L);
         RetrievalOutcome outcome = new RetrievalOutcome(
                 RetrievalOutcome.Kind.STATS, List.of(), 5,
-                List.of(new StatsSection(ChatQueryPlan.GroupBy.COMPANY, counts)), plan);
+                List.of(new StatsSection(ChatQueryPlan.GroupBy.COMPANY, counts)), plan,
+                List.of(new SalaryStats("USD", 4, new BigDecimal("1000"),
+                        new BigDecimal("3000"), new BigDecimal("2000"))),
+                List.of());
         when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(outcome);
 
         ChatResponse response = service.chat(new ChatRequest("Thống kê job theo công ty", "vi"));
 
         assertThat(response.answer())
                 .contains("Thống kê tin tuyển dụng công khai theo công ty", "tổng **5** tin",
-                        "- TechNova: 3 tin", "- CloudMinds: 2 tin");
+                        "- TechNova: 3 tin", "- CloudMinds: 2 tin",
+                        "Thống kê mức lương (theo tiền tệ)",
+                        "- USD: 4 tin có lương, thấp nhất 1000, cao nhất 3000, trung bình 2000");
         assertThat(response.citations()).isEmpty();
         verify(provider, never()).complete(anyString(), org.mockito.ArgumentMatchers.anyList());
     }
@@ -329,7 +358,10 @@ class ChatServiceTest {
                 List.of(
                         new StatsSection(ChatQueryPlan.GroupBy.JOB_TYPE, types),
                         new StatsSection(ChatQueryPlan.GroupBy.COMPANY, companies)),
-                plan);
+                plan,
+                List.of(new SalaryStats("USD", 3, new BigDecimal("800"),
+                        new BigDecimal("5000"), new BigDecimal("2300"))),
+                List.of());
         when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(outcome);
 
         ChatResponse response = service.chat(new ChatRequest("Give me job stats", "en"));
@@ -337,7 +369,9 @@ class ChatServiceTest {
         assertThat(response.answer())
                 .contains("There are **3** public job openings",
                         "By employment type: Full-time 2, Contract 1",
-                        "By company: Corp 3");
+                        "By company: Corp 3",
+                        "Salary statistics (by currency):",
+                        "- USD: 3 jobs with salary, min 800, max 5000, average 2300");
         verify(provider, never()).complete(anyString(), org.mockito.ArgumentMatchers.anyList());
     }
 
@@ -456,6 +490,83 @@ class ChatServiceTest {
                 .contains("Test Job", "Test Corp", "1000 - 2000 USD");
         assertThat(response.citations()).hasSize(1);
         assertThat(response.degraded()).isFalse();
+    }
+
+    @Test
+    void listAnswerExplainsRelaxedFiltersAndPersistsOriginalPlanMeta() {
+        JobContext partTimeJob = new JobContext(
+                21L, "Junior React Developer", "junior-react-developer", "Acme Corp",
+                "Frontend", "parttime", "Da Nang", "UTC+7",
+                new BigDecimal("600"), new BigDecimal("1000"), "USD",
+                List.of("React"), "Build React UI", "1+ year React", null,
+                "/jobs/junior-react-developer-21", List.of());
+        JobSearchCriteria criteria = new JobSearchCriteria(
+                null, null, List.of(), "parttime", null, null, "Ha Noi", null,
+                null, "salary_desc", List.of(), true);
+        ChatQueryPlan plan = new ChatQueryPlan(
+                ChatQueryPlan.Kind.SEARCH, criteria, 10, ChatQueryPlan.GroupBy.OVERVIEW,
+                ChatQueryPlan.SortMode.SALARY_DESC, false, false, null, null,
+                List.of(), "parttime", "Ha Noi", null, null, false);
+        RetrievalOutcome outcome = RetrievalOutcome.search(
+                plan, List.of(partTimeJob), List.of(RelaxedFilter.LOCATION));
+        when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(outcome);
+
+        UUID conversationId = UUID.randomUUID();
+        ChatResponse response = service.chat(
+                new ChatRequest("việc bán thời gian nào ở Hà Nội có lương cao nhất", "vi"),
+                new ChatSession(conversationId, false, List.of()));
+
+        assertThat(response.answer())
+                .contains("Không có kết quả khớp chính xác; đã nới điều kiện: địa điểm Ha Noi",
+                        "Dưới đây là kết quả gần nhất", "hình thức Part-time",
+                        "Junior React Developer", "600 - 1000 USD")
+                .doesNotContain("hình thức Part-time, địa điểm Ha Noi");
+        assertThat(response.citations()).hasSize(1);
+        verify(provider, never()).complete(anyString(), anyList());
+
+        ArgumentCaptor<SaveTurnRequest> captor = ArgumentCaptor.forClass(SaveTurnRequest.class);
+        verify(historyService).saveTurn(captor.capture());
+        SaveTurnRequest saved = captor.getValue();
+        assertThat(saved.metadata().mode()).isEqualTo("RANKING");
+        Map<String, Object> requestMeta = saved.metadata().requestMeta();
+        assertThat(requestMeta).containsEntry("relaxed_filters", List.of("location"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> planMeta = (Map<String, Object>) requestMeta.get("plan");
+        assertThat(planMeta).containsEntry("location", "Ha Noi")
+                .containsEntry("job_type", "parttime");
+    }
+
+    @Test
+    void ragPromptMentionsRelaxedFiltersAndPersistsMeta() {
+        JobSearchCriteria criteria = new JobSearchCriteria(
+                null, null, List.of(), null, null, null, "Ha Noi", null,
+                null, "newest", List.of(), false);
+        ChatQueryPlan plan = new ChatQueryPlan(
+                ChatQueryPlan.Kind.SEARCH, criteria, 10, ChatQueryPlan.GroupBy.OVERVIEW,
+                ChatQueryPlan.SortMode.NEWEST, false, false, null, null,
+                List.of(), null, "Ha Noi", null, null, false);
+        RetrievalOutcome outcome = RetrievalOutcome.search(
+                plan, List.of(job()), List.of(RelaxedFilter.LOCATION));
+        when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(outcome);
+        when(provider.complete(anyString(), anyList())).thenReturn("answer");
+
+        UUID conversationId = UUID.randomUUID();
+        ChatResponse response = service.chat(new ChatRequest("Tìm job Java", "vi"),
+                new ChatSession(conversationId, false, List.of()));
+
+        assertThat(response.answer()).isEqualTo("answer");
+        ArgumentCaptor<String> promptCaptor = ArgumentCaptor.forClass(String.class);
+        verify(provider).complete(promptCaptor.capture(), anyList());
+        assertThat(promptCaptor.getValue())
+                .contains("Lưu ý nới bộ lọc", "địa điểm Ha Noi");
+
+        ArgumentCaptor<SaveTurnRequest> captor = ArgumentCaptor.forClass(SaveTurnRequest.class);
+        verify(historyService).saveTurn(captor.capture());
+        Map<String, Object> requestMeta = captor.getValue().metadata().requestMeta();
+        assertThat(requestMeta).containsEntry("relaxed_filters", List.of("location"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> planMeta = (Map<String, Object>) requestMeta.get("plan");
+        assertThat(planMeta).containsEntry("location", "Ha Noi");
     }
 
     @Test
