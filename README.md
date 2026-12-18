@@ -53,7 +53,8 @@ npm run dev        # http://localhost:3000
 ```
 
 Giao diện gốc của `remote-it-job`: danh sách/chi tiết việc làm, đăng nhập/đăng ký HR,
-khu vực HR/Admin (gồm `/admin/ai` cài đặt model AI) và ChatWidget trợ lý việc làm. Cấu hình
+khu vực HR/Admin (gồm `/admin/ai` cài đặt model AI và `/admin/chat-history` xem lịch sử chat)
+và ChatWidget trợ lý việc làm (lịch sử lưu DB, không dùng localStorage). Cấu hình
 `JOB_API_URL`/`AUTH_API_URL` trong `frontend/.env.local` (mặc định `:8080`/`:8081`).
 Backend chat lấy cấu hình provider từ DB (Admin AI settings) → fallback `CHAT_*` trong `.env`
 (với `CHAT_PROVIDER`, `CHAT_SETTINGS_ENC_KEY`). Xem chi tiết `docs/CHATBOT.md`.
@@ -77,7 +78,7 @@ Test tích hợp dùng Testcontainers nên cần Docker đang chạy.
 - [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) — chạy local bằng Docker
 - [`docs/TESTING.md`](docs/TESTING.md) — test layers, CI, cách đọc kết quả
 - [`docs/OBSERVABILITY.md`](docs/OBSERVABILITY.md) — metrics, Prometheus/Grafana, alert
-- [`docs/CHATBOT.md`](docs/CHATBOT.md) — chatbot local, RAG so sánh, prompt profiles, Admin AI settings, Ollama Windows, widget và lưu lịch sử chat
+- [`docs/CHATBOT.md`](docs/CHATBOT.md) — chatbot local, RAG so sánh, prompt profiles, Admin AI settings, Ollama Windows, widget, lịch sử chat lưu DB và trang Admin xem lại
 - [`docs/PROJECT_STATE.md`](docs/PROJECT_STATE.md) — trạng thái hiện tại
 - [`docs/DATABASE_SCHEMA.md`](docs/DATABASE_SCHEMA.md) — bảng, constraint, index
 - [`docs/PROJECT_MAP.md`](docs/PROJECT_MAP.md) — bản đồ mã nguồn

@@ -1,7 +1,8 @@
 # Project State
 
 ## Current Phase
-Local Docker stack + Chatbot MVP (frontend gốc remote-it-job, RAG so sánh, prompt profiles, Admin AI settings, Ollama/Windows + model ngoài).
+Local Docker stack + Chatbot MVP (frontend gốc remote-it-job, RAG so sánh, prompt profiles, Admin AI settings,
+lịch sử chat lưu DB + Admin xem lại, Ollama/Windows + model ngoài).
 Deploy VPS/native tạm dừng theo phạm vi hiện tại.
 
 ## Completed
@@ -12,7 +13,8 @@ Deploy VPS/native tạm dừng theo phạm vi hiện tại.
 - Docker Engine available
 - Repository initialized with microservices monorepo structure
 - Job Service scaffold: Spring Boot 4.2.0, Java 21, Maven Wrapper
-- PostgreSQL + Flyway migrations V1–V9: categories, tags, hr_profiles, jobs, job_tags, job_views, hr_profile_contacts, chat_settings (gồm tool_calling_enabled)
+- PostgreSQL + Flyway migrations V1–V10: categories, tags, hr_profiles, jobs, job_tags, job_views, hr_profile_contacts,
+  chat_settings (gồm tool_calling_enabled), chat_conversations, chat_messages
 - JPA entities for the job read model
 - Public `GET /api/jobs` with keyword/category/tags/job type/salary/location/timezone filters and offset pagination
 - Public `GET /api/jobs/{id}` with HR contacts and 24h view deduplication
@@ -91,7 +93,7 @@ Deploy VPS/native tạm dừng theo phạm vi hiện tại.
   - **Company page + public query API**: `GET /api/companies`, `GET /api/companies/{slug}`, filter `company_slug`
     + sort trên `GET /api/jobs`, `company_slug` trong job list/detail, trang SSR `/[locale]/company/[slug]`
     (JSON-LD, pagination) và link công ty từ JobCard/job detail
-  - **Follow-up RAG**: frontend gửi `citations` của assistant trong 9 tin history gần nhất; backend verify job public,
+  - **Follow-up RAG**: dùng `citations` của assistant message gần nhất trong conversation lưu DB; backend verify job public,
     resolve `job đó / job đầu tiên / job thứ N`, trả full public detail + HR contacts; prompt add-on theo profile
   - **Tool calling hybrid (model ngoài)**: `ToolCallingChatProvider` + `ChatToolCallingService` + `ChatToolExecutor`
     với 5 tool public (`search_jobs`, `get_job_detail`, `count_jobs`, `stats`, `list_companies`); loop tối đa 2 vòng
@@ -110,28 +112,36 @@ Deploy VPS/native tạm dừng theo phạm vi hiện tại.
   - Frontend `/vi/admin/ai` (provider presets, key masked, test-before-save, reset `.env`), i18n vi/en
   - Frontend gốc `remote-it-job` dùng cho dự án local: ChatWidget kiểu Messenger theo theme teal,
     ẩn ở auth/HR/Admin, thu nhỏ giữ hội thoại, không nút new chat
-  - Lịch sử lưu browser (`localStorage` + session cookie) toàn bộ trong phiên; khi gửi request chỉ lấy
-    9 tin gần nhất + tin mới; backend nhận tối đa 9 history
+  - **Lịch sử chat lưu DB duy nhất**: `chat_conversations` + `chat_messages` (V10), bỏ `localStorage` và payload
+    `history` từ client; cookie `rjp_chat_session=<UUID>` HttpOnly session cookie; `GET /api/chat/history` tải lịch sử
+    từ DB khi widget mount; `POST /api/chat` chỉ `{message, locale}`; backend lấy tối đa 9 message gần nhất từ DB;
+    giới hạn `CHAT_MAX_CONVERSATION_MESSAGES=100` (clamp 2–100), đủ giới hạn tự rotate conversation mới; lưu trace metadata
+    (mode/provider/model/profile/degraded/latency/system_prompt/tool_trace/request_meta)
+  - **Admin chat history API + UI**: `/api/admin/chat-conversations` (list filter/pagination, detail, cascade delete,
+    JWT ADMIN) + trang `/vi/admin/chat-history` (list/filter, detail timeline, System prompt copy, Tool trace,
+    Request meta, nút xoá), i18n vi/en
   - Seed 20 job demo idempotent (`scripts/seed-demo-jobs.sh`)
-  - Playwright e2e (30 test, gồm chat mock `/api/chat`, company page, admin-ai có toggle tool calling),
-    frontend unit (70 test), backend tests (203 test: validation, rate limit, retrieval/comparison,
+  - Playwright e2e (33 test, gồm chat mock DB history + admin chat history + company page + admin-ai có toggle tool calling),
+    frontend unit (70 test), backend tests (220 test: validation, rate limit, retrieval/comparison,
     query planner multi-filter/company/count/stats/sort/detail, follow-up citations, prompt profiles,
     tool calling loop/allowlist/executor/provider HTTP protocol/toggle/fallback + mock HTTP server,
-    hiển thị hình thức thay vì địa điểm Remote, crypto/priority/Admin AI settings API)
+    DB chat history/cookie/rotation/Admin chat history API, hiển thị hình thức thay vì địa điểm Remote,
+    crypto/priority/Admin AI settings API)
   - `docs/CHATBOT.md`
 
 ## Current Architecture
 Microservices, Monorepo. Auth Service owns users/sessions/contacts; Job Service owns jobs/catalog plus read-only `hr_profiles`/`hr_profile_contacts` projections. Services communicate via internal REST (projection sync) and JWT (JWKS). Frontend Next.js gốc `remote-it-job` có ChatWidget gọi `/api/chat` của Job Service qua rewrite tách
-auth-service/job-service; Admin UI `/admin/ai` quản lý provider AI trong DB; chatbot dùng deterministic query planner +
-RAG/follow-up citations + comparison intent (chưa dùng function calling); LLM chạy local trên Ollama Windows
-hoặc model ngoài OpenAI/DeepSeek/Gemini/custom; chatbot dùng deterministic query planner (multi-filter/company/count/
-stats/sort/detail) + follow-up RAG + comparison intent; model ngoài có thêm tool calling hybrid (toggle, fallback RAG),
-Ollama local vẫn RAG deterministic.
+auth-service/job-service; Admin UI `/admin/ai` quản lý provider AI trong DB và `/admin/chat-history` xem lịch sử chat;
+chatbot dùng deterministic query planner (multi-filter/company/count/stats/sort/detail) + follow-up RAG theo citations
+lưu DB + comparison intent; model ngoài có tool calling hybrid (toggle, fallback RAG), Ollama local vẫn RAG deterministic;
+lịch sử hội thoại lưu duy nhất trong DB (`chat_conversations`/`chat_messages`), cookie HttpOnly anonymous, giới hạn 100 message.
 
 ## Next Step
-- Chatbot local đã có prompt profiles, comparison RAG, Admin AI settings (test-before-save), company page + public
-  job query API, follow-up RAG theo citations và deterministic query planner (multi-filter/company/count/stats/sort/detail).
-  Tiếp theo roadmap: tool calling hybrid cho model ngoài + test thật + docs; tùy chọn streaming/vector retrieval.
+- Roadmap chatbot local đã hoàn tất: prompt profiles, comparison RAG, Admin AI settings, company page + public job query API,
+  follow-up RAG, deterministic query planner, tool calling hybrid (toggle, fallback RAG), lịch sử chat DB-only + Admin API/UI,
+  tests thật (Ollama, giới hạn 100, degraded) và docs.
+- Tùy chọn tiếp theo: cân nhắc tắt mặc định tool calling (`tool_calling_enabled=false`) cho tới khi test API key ngoài thật;
+  retention/cleanup tự động cho chat history; streaming/vector retrieval.
 - Thử model ngoài thật (OpenAI/DeepSeek/Gemini) bằng API key người dùng khi có; hiện mới test logic bằng
   mock HTTP server + test Ollama thật qua Admin UI.
 - Tạm dừng deploy VPS/native; tiếp tục chạy local bằng Docker trong phạm vi hiện tại.
@@ -147,3 +157,4 @@ Ollama local vẫn RAG deterministic.
 - Password reset via email (out of MVP scope)
 - Distributed rate limiting (Redis) when scaling
 - Distributed tracing (OpenTelemetry → Tempo/Jaeger)
+- Retention/cleanup tự động cho chat history (hiện Admin xoá tay)

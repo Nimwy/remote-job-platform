@@ -108,6 +108,7 @@ erDiagram
     JOBS ||--o{ JOB_TAGS : has
     TAGS ||--o{ JOB_TAGS : used_by
     JOBS ||--o{ JOB_VIEWS : viewed
+    CHAT_CONVERSATIONS ||--o{ CHAT_MESSAGES : has
 ```
 
 ### hr_profiles (V3)
@@ -202,6 +203,68 @@ PK `(job_id, tag_id)`; index `ix_job_tags_tag_id (tag_id, job_id)` cho query the
 | viewed_at | TIMESTAMPTZ | NOT NULL, default now() |
 
 Unique `(job_id, visitor_key)` → tối đa 1 view/job/visitor; dedup 24h dựa trên `viewed_at`.
+
+### chat_settings (V8, V9)
+
+| Cột | Kiểu | Ràng buộc |
+|---|---|---|
+| id | INTEGER | PK, CHECK `id = 1` (một dòng cấu hình) |
+| provider | VARCHAR(20) | NOT NULL, CHECK `ollama|openai|deepseek|gemini|custom` |
+| base_url | VARCHAR(500) | NOT NULL |
+| model | VARCHAR(200) | NOT NULL |
+| api_key_encrypted | TEXT | NULL (AES-GCM, không lưu plaintext) |
+| enabled | BOOLEAN | NOT NULL, default true |
+| tool_calling_enabled | BOOLEAN | NOT NULL, default true (V9) |
+| updated_at | TIMESTAMPTZ | NOT NULL, default now() |
+| updated_by | BIGINT | NULL (admin user id) |
+
+### chat_conversations (V10)
+
+| Cột | Kiểu | Ràng buộc |
+|---|---|---|
+| id | UUID | PK |
+| locale | VARCHAR(10) | NULL |
+| provider | VARCHAR(20) | NULL |
+| model | VARCHAR(200) | NULL |
+| prompt_profile | VARCHAR(20) | NULL (`LOCAL|EXTERNAL`) |
+| message_count | INTEGER | NOT NULL, default 0, CHECK ≥ 0 |
+| last_mode | VARCHAR(30) | NULL (`RAG|TOOL|FOLLOW_UP|DETAIL|COMPARISON|COUNT|STATS`) |
+| last_degraded | BOOLEAN | NOT NULL, default false |
+| created_at | TIMESTAMPTZ | NOT NULL, default now() |
+| updated_at | TIMESTAMPTZ | NOT NULL, default now() |
+| closed_at | TIMESTAMPTZ | NULL (set khi đủ giới hạn 100 message) |
+
+Index: `idx_chat_conversations_updated_at (updated_at DESC)`, `idx_chat_conversations_created_at (created_at DESC)`.
+
+- Hội thoại anonymous; id UUID cũng là giá trị cookie `rjp_chat_session` (HttpOnly, session cookie).
+- Giới hạn `CHAT_MAX_CONVERSATION_MESSAGES` mặc định 100, clamp 2–100; đủ giới hạn → `closed_at` và lượt sau tạo conversation mới.
+
+### chat_messages (V10)
+
+| Cột | Kiểu | Ràng buộc |
+|---|---|---|
+| id | BIGINT identity | PK |
+| conversation_id | UUID | NOT NULL, FK → chat_conversations(id) ON DELETE CASCADE |
+| role | VARCHAR(20) | NOT NULL, CHECK `user|assistant` |
+| content | TEXT | NOT NULL |
+| citations | JSONB | NULL (assistant citations `[{id,title,url}]`) |
+| provider | VARCHAR(20) | NULL |
+| model | VARCHAR(200) | NULL |
+| prompt_profile | VARCHAR(20) | NULL |
+| locale | VARCHAR(10) | NULL |
+| mode | VARCHAR(30) | NULL |
+| degraded | BOOLEAN | NOT NULL, default false |
+| latency_ms | INTEGER | NULL, CHECK ≥ 0 |
+| system_prompt | TEXT | NULL (snapshot prompt thực tế đã gửi LLM) |
+| tool_trace | JSONB | NULL (id/name/arguments/result đã cắt gọn) |
+| request_meta | JSONB | NULL (`tool_calling_enabled`, `tool_used`, `tool_fallback`, `history_messages`, intent...) |
+| created_at | TIMESTAMPTZ | NOT NULL, default now() |
+
+Index: `idx_chat_messages_conversation_id (conversation_id, id)`, `idx_chat_messages_created_at (created_at DESC)`.
+
+- Chỉ lưu API public/HR public; không lưu API key/token/IP thô.
+- `GET /api/chat/history` chỉ trả role/content/citations/created_at; metadata đầy đủ chỉ qua Admin API (JWT ADMIN).
+- Xoá conversation cascade xoá messages.
 
 ---
 

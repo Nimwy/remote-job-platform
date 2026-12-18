@@ -8,7 +8,7 @@ Chatbot tư vấn việc làm remote cho Remote Job Platform, chạy **local b�
 - Backend gồm `auth-service :8081` + `job-service :8080`; Next rewrite `/api/**` tới đúng service.
 - LLM chạy local trên **Ollama Windows** hoặc model ngoài (OpenAI / DeepSeek / Gemini /
   custom OpenAI-compatible) cấu hình qua Admin UI `/admin/ai`.
-- Lịch sử chat lưu **phía trình duyệt người dùng**, không lưu DB server.
+- Lịch sử chat lưu **duy nhất trong DB PostgreSQL** (`job_service`), không dùng `localStorage`; chat anonymous dùng cookie HttpOnly, giới hạn 100 message/conversation và Admin xem lại tại `/admin/chat-history`.
 - Retrieval nền tảng là RAG + deterministic query planner + follow-up citations. **Tool calling hybrid**
   (OpenAI-compatible tools loop) chỉ bật cho **model ngoài** (OpenAI/DeepSeek/Gemini/custom), có toggle bật/tắt,
   fallback về RAG khi tool lỗi; **Ollama local luôn dùng RAG + query planner deterministic** (không gửi tools).
@@ -20,14 +20,17 @@ Chatbot tư vấn việc làm remote cho Remote Job Platform, chạy **local b�
 
 ```text
 Browser (ChatWidget trong frontend gốc remote-it-job)
-   │  POST /api/chat (same-origin)
+   │  GET /api/chat/history + POST /api/chat (cookie rjp_chat_session HttpOnly, same-origin)
    ▼
 Next.js :3000
    ├─ /api/auth/**, /api/admin/users/**, /api/hr/profile → auth-service :8081
-   ├─ /api/** còn lại (gồm /api/chat, /api/admin/chat-settings) → job-service :8080
-   └─ Admin UI /admin/ai ── GET/PUT/POST test/DELETE /api/admin/chat-settings → job-service
+   ├─ /api/** còn lại (gồm /api/chat, /api/chat/history, /api/admin/chat-settings, /api/admin/chat-conversations) → job-service :8080
+   ├─ Admin UI /admin/ai ── GET/PUT/POST test/DELETE /api/admin/chat-settings → job-service
+   └─ Admin UI /admin/chat-history ── GET/DELETE /api/admin/chat-conversations** → job-service
                                           │
                                           ├─ ChatRateLimiter (in-memory, 20 req / 5 phút / IP)
+                                          ├─ ChatSessionCookieService (cookie rjp_chat_session=<UUID>, HttpOnly, session cookie)
+                                          ├─ ChatHistoryService (load history từ DB + save user/assistant + metadata; giới hạn 100 message, tự rotate)
                                           ├─ ChatLanguageDetector (vi/en theo tin nhắn user)
                                           ├─ ChatQueryAnalyzer (so sánh, follow-up, chuẩn hoá không dấu)
                                           ├─ ChatQueryPlanner (plan deterministic: multi-filter, company, count/stats, sort, detail)
@@ -51,8 +54,11 @@ Thành phần backend trong
 
 | Thành phần | Vai trò |
 |---|---|
-| `ChatController` | `POST /api/chat`, lấy client IP cho rate limiter |
-| `ChatService` | Dựng prompt + history, chọn luồng tool calling (model ngoài + toggle) hay RAG, fallback RAG khi tool lỗi, sanitize output, gộp citations, trả degraded khi provider lỗi |
+| `ChatController` | `POST /api/chat` (resolve cookie, set cookie khi conversation mới), `GET /api/chat/history`; lấy client IP cho rate limiter |
+| `ChatService` | Dựng prompt + history từ DB, chọn luồng tool calling (model ngoài + toggle) hay RAG, fallback RAG khi tool lỗi, sanitize output, gộp citations, trả degraded khi provider lỗi, ghi trace metadata để lưu DB |
+| `ChatHistoryService` | Nguồn lưu lịch sử duy nhất: resolve session theo cookie, lưu cặp user+assistant kèm citations/provider/model/prompt/mode/system prompt/tool trace/latency, đọc history cho LLM/public, giới hạn message + rotate hội thoại |
+| `ChatSessionCookieService` | Đọc/ghi cookie phiên `rjp_chat_session=<UUID>` (HttpOnly, SameSite=Lax, session cookie, không JS access) |
+| `AdminChatHistoryService` | Query/delete lịch sử chat cho Admin: filter/pagination, detail parse JSONB, cascade delete |
 | `ChatToolCallingService` | Vòng lặp tool calling kiểu OpenAI: thực thi tool call, gửi kết quả lại model, tối đa `CHAT_TOOL_MAX_ROUNDS` vòng tool + 1 lần gọi cuối không gửi tools |
 | `ChatToolExecutor` | Allowlist 5 tool public có JSON schema, resolve filter có cấu trúc qua planner/`PublicJobQueryService`; chặn tool lạ/JSON lỗi, giới hạn kết quả, không tăng views |
 | `ChatPromptBuilder` | 2 profile prompt: `LOCAL` (Ollama) và `EXTERNAL` (OpenAI/DeepSeek/Gemini/custom) + add-on so sánh |
@@ -67,18 +73,16 @@ Thành phần backend trong
 | `OpenAiCompatibleChatProvider` | Gọi `/chat/completions` (Ollama hoặc model OpenAI-compatible) |
 | `StubChatProvider` | Trả lời cố định khi chatbot chưa được cấu hình |
 
-## 2. API `POST /api/chat`
+## 2. API chat
+
+### `POST /api/chat`
 
 Public endpoint, không cần đăng nhập. Request:
 
 ```json
 {
   "message": "Tìm việc Java remote lương trên 1500 USD",
-  "locale": "vi",
-  "history": [
-    { "role": "user", "content": "Xin chào" },
-    { "role": "assistant", "content": "Xin chào! Tôi có thể giúp gì?" }
-  ]
+  "locale": "vi"
 }
 ```
 
@@ -86,7 +90,10 @@ Public endpoint, không cần đăng nhập. Request:
 |---|---|
 | `message` | bắt buộc, tối đa 2.000 ký tự |
 | `locale` | `vi` \| `en`, chỉ dùng fallback khi không nhận diện được ngôn ngữ tin nhắn |
-| `history` | tùy chọn, tối đa **9** message; mỗi message có `role` là `user` hoặc `assistant` (không nhận `system`), `content` tối đa 2.000 ký tự; assistant có thể kèm `citations` tối đa 5 phần tử `{id, title, url}` để hỏi tiếp về job đã nhắc |
+
+- Không nhận/không tin `history` hay `citations` từ client. Client cũ còn gửi field `history` thì bị bỏ qua an toàn.
+- Backend xác định hội thoại từ cookie `rjp_chat_session` (UUID, `HttpOnly`, session cookie); chưa có/cookie cũ `1`/không hợp lệ → tạo conversation mới và trả `Set-Cookie` mới.
+- History đưa cho LLM = tối đa `CHAT_MAX_HISTORY` (mặc định 9) message gần nhất **đọc từ DB** + tin mới.
 
 Response:
 
@@ -96,25 +103,57 @@ Response:
   "citations": [
     { "id": 51, "title": "Java Spring Boot Developer", "url": "/jobs/demo-java-spring-boot-developer-51" }
   ],
-  "degraded": false
+  "degraded": false,
+  "conversation_id": "0c8b1f6e-6e3f-4f4f-9a6c-2d3f7b6a9c11"
 }
 ```
 
 - `citations`: chỉ gồm job công khai đã dùng làm ngữ cảnh; URL dạng `/jobs/{slug}-{id}`.
 - `degraded: true`: provider lỗi/timeout; trả lời fallback theo ngôn ngữ user và vẫn kèm citations nếu retrieval thành công.
+- `conversation_id`: UUID hội thoại hiện tại (trùng cookie; conversation mới cũng trả `Set-Cookie: rjp_chat_session=<UUID>; HttpOnly; SameSite=Lax; Path=/`).
 - Câu hỏi `count`/`stats` trả lời deterministic từ backend (không gọi LLM, không dùng tool calling), `degraded: false`;
   `count` có thể kèm citations gợi ý, `stats` không kèm citations.
 - Với model ngoài + tool calling: citations gồm các job public xuất hiện trong kết quả tool (ưu tiên) và context RAG;
   nếu tool job trả về rỗng thì citations rỗng (không gắn job RAG không liên quan). Lỗi tool/HTTP → tự fallback sang
   RAG thường (không gửi tools); nếu RAG cũng lỗi mới trả `degraded: true`.
-- Lỗi validate (ví dụ 10 history hoặc role `system`): `422` với envelope lỗi chuẩn.
+- Lỗi validate (message rỗng/quá 2.000 ký tự): `422` với envelope lỗi chuẩn.
 - Vượt rate limit: `429` `rate_limit_exceeded`.
+
+### `GET /api/chat/history`
+
+Public endpoint đọc cookie `rjp_chat_session` và trả lịch sử conversation hiện tại từ DB:
+
+```json
+{
+  "messages": [
+    {
+      "role": "user",
+      "content": "Tìm Java",
+      "citations": [],
+      "created_at": "2026-12-18T03:00:00Z"
+    },
+    {
+      "role": "assistant",
+      "content": "Có job Java phù hợp...",
+      "citations": [{ "id": 51, "title": "Java Job", "url": "/jobs/java-job-51" }],
+      "created_at": "2026-12-18T03:00:01Z"
+    }
+  ]
+}
+```
+
+- Không cookie / cookie không hợp lệ / conversation không tồn tại → `{"messages": []}` (GET không tạo cookie mới).
+- Chỉ trả `role`, `content`, `citations`, `created_at`; **không** trả `system_prompt`, `tool_trace`, `request_meta`, provider/model/mode hay metadata nội bộ.
+- Tối đa 100 message do giới hạn conversation; conversation đã đóng vẫn đọc được theo cookie cũ tới khi POST tiếp theo tạo conversation mới.
 
 ## 3. Grounding, ngôn ngữ và bảo mật
 
 - Chỉ dùng dữ liệu public: job thỏa `approved`, chưa hết hạn, HR `ACTIVE`; category/tag active.
 - Không lộ dữ liệu admin/HR private, không trả lời từ bảng `users`/`sessions` hay job nháp/chờ duyệt/bị ẩn.
 - Retrieval **không tăng `views`**.
+- Hội thoại/ngữ cảnh lấy từ DB theo cookie phiên; `history` từ client không còn được nhận. Cookie là UUID ngẫu nhiên 128-bit (bearer cho public history), `HttpOnly`, `SameSite=Lax`, session cookie.
+- `system_prompt`, `tool_trace`, `request_meta`, provider/model/mode chỉ trả qua **Admin API** có JWT `ADMIN`; `GET /api/chat/history` public không trả các field này.
+- Không lưu API key/token/Authorization/IP thô vào lịch sử chat; lỗi ghi DB chỉ log warning và không làm fail câu trả lời chat.
 - System prompt luôn được dựng ở backend bởi `ChatPromptBuilder` với 2 profile:
   - **LOCAL** (Ollama): prompt ngắn gọn, ít rule, few-shot ngắn vi/en, tập trung chống copy raw format.
   - **EXTERNAL** (OpenAI/DeepSeek/Gemini/custom): rule chặt hơn về grounding, cấm kiến thức ngoài,
@@ -138,7 +177,7 @@ Response:
   - lộ prompt/section (`===== KNOWLEDGE`, `===== JOBS`, `system prompt`, `developer instructions`).
   `degraded` vẫn `false` vì provider đã trả lời.
 - Bot không nhận câu hỏi riêng tư của Admin/HR; widget cũng bị ẩn ở các khu vực đó.
-- `history` từ browser là dữ liệu không tin cậy: backend validate role/nội dung/độ dài và luôn tự thêm system prompt, không nhận system prompt từ client.
+- Hội thoại/ngữ cảnh LLM lấy từ DB theo cookie phiên; client không còn gửi `history`. Nội dung user, kết quả tool và câu trả lời LLM là untrusted; backend luôn tự dựng system prompt và sanitize output.
 
 ### Retrieval (deterministic query planner)
 
@@ -168,7 +207,7 @@ Response:
 7. **Detail**: khi câu hỏi nêu rõ title/slug job + từ khoá `chi tiết / thông tin / mô tả / yêu cầu / liên hệ / detail / requirements...`
    → lấy full public detail (mô tả/yêu cầu dài hơn + kênh liên hệ HR public) qua `PublicJobQueryService.findPublicDetailsByIds`,
    gắn `detailAddon` theo profile/ngôn ngữ. Search thường không đưa contacts vào context.
-8. **Follow-up**: dùng `citations` của assistant gần nhất trong `history` (resolve `job đó / job đầu tiên / job thứ 2 / that job...`),
+8. **Follow-up**: dùng `citations` của assistant message gần nhất trong conversation lưu DB (resolve `job đó / job đầu tiên / job thứ 2 / that job...`),
    verify job public, lấy full public detail + public HR contacts, fallback tìm theo text lịch sử nếu thiếu citations;
    ID giả/không public bị bỏ qua và không trả job liên quan.
 9. Stopword bao gồm cả từ xếp hạng/so sánh/count/stats/sort/detail để câu hỏi không bị lọc sai bởi keyword tự do.
@@ -222,12 +261,14 @@ Biến môi trường trong `infrastructure/.env` (local, không commit) và `.e
 | `CHAT_SETTINGS_ENC_KEY` | rỗng | sinh ngẫu nhiên (không commit) | Base64 32 byte để mã hoá API key lưu DB Admin AI settings (`openssl rand -base64 32`) |
 | `CHAT_MODEL` | `qwen2.5:3b` | `qwen2.5:3b` | Model env fallback |
 | `CHAT_TIMEOUT_MS` | `60000` | `60000` | Timeout gọi LLM |
-| `CHAT_MAX_HISTORY` | `9` | `9` | Số history message tối đa backend nhận |
+| `CHAT_MAX_HISTORY` | `9` | `9` | Số message gần nhất đọc từ DB làm ngữ cảnh LLM (không giới hạn lưu DB) |
 | `CHAT_MAX_JOBS` | `5` | `5` | Số job public đưa vào context |
 | `CHAT_RATE_LIMIT` | `20` | `20` | Số request tối đa / cửa sổ / IP |
 | `CHAT_RATE_WINDOW_SECONDS` | `300` | `300` | Độ dài cửa sổ rate limit (giây) |
 | `CHAT_TOOL_CALLING_ENABLED` | `true` | `true` | Bật tool calling cho model ngoài (env fallback); Ollama local luôn dùng RAG |
 | `CHAT_TOOL_MAX_ROUNDS` | `2` | `2` | Số vòng thực thi tool tối đa (clamp 1–3; mỗi vòng tối đa 4 call, tổng 8) |
+| `CHAT_MAX_CONVERSATION_MESSAGES` | `100` | `100` | Tối đa message (user+assistant) mỗi hội thoại; clamp cứng 2–100; đủ giới hạn tự rotate hội thoại mới |
+| `CHAT_COOKIE_SECURE` | `false` | `false` | Bật `Secure` cho cookie phiên chat khi chạy HTTPS |
 
 Thứ tự ưu tiên cấu hình runtime:
 1. DB `chat_settings` có `enabled=true` → dùng provider/model/base URL/API key + `tool_calling_enabled` trong DB.
@@ -317,9 +358,9 @@ frontend/src/components/chat/ChatWidget.tsx        # mount trong layout, ẩn ro
 frontend/src/components/chat/ChatLauncher.tsx      # nút nổi
 frontend/src/components/chat/ChatPanel.tsx         # khung chat, input, typing, error/retry
 frontend/src/components/chat/ChatMessage.tsx       # bubble + render markdown an toàn + citations
-frontend/src/hooks/useChat.ts                      # gửi/retry/persistence state
-frontend/src/services/chat.ts                      # apiFetch("/chat", ...)
-frontend/src/lib/chat.ts                           # helpers localStorage/session cookie
+frontend/src/hooks/useChat.ts                      # tải history từ GET /api/chat/history, gửi message/retry state (không localStorage)
+frontend/src/services/chat.ts                      # apiFetch("/chat" POST, "/chat/history" GET)
+frontend/src/lib/chat.ts                           # map history DB → UI item, hằng số, isChatHiddenPath (không localStorage)
 frontend/src/app/[locale]/(main)/layout.tsx        # gắn ChatWidget
 frontend/messages/vi.json, en.json                 # key "chat"
 ```
@@ -336,50 +377,67 @@ frontend/messages/vi.json, en.json                 # key "chat"
   `/jobs/...` thành link locale-aware, không render HTML thô.
 - Dùng token theme gốc của `remote-it-job` (`primary`, `surface`, `outline-variant`, `text-body-sm`, ...).
 - Citations dạng chip link locale-aware (`/vi/jobs/...`, `/en/jobs/...`).
+- Khi mount gọi `GET /api/chat/history` để khôi phục hội thoại từ DB; không lưu `localStorage`, không set JS cookie.
 - Typing indicator; lỗi có nút **Thử lại** (không nhân đôi tin user); xử lý riêng `429`.
 - Enter gửi, Shift+Enter xuống dòng (tôn trọng IME composition); tối đa 2.000 ký tự.
 - i18n `vi`/`en` qua `next-intl`; ngôn ngữ câu trả lời do backend chọn theo tin nhắn user.
 
 > Widget hiện chưa có trang `/settings` trong dự án; quy tắc ẩn áp dụng cho auth + HR + Admin.
 
-## 8. Lưu lịch sử chat phía trình duyệt
+## 8. Lưu lịch sử chat trong DB (nguồn duy nhất) + Admin xem lại
 
 | Thành phần | Giá trị |
 |---|---|
-| `localStorage` key | `rjp:chat:v1` |
-| Session cookie | `rjp_chat_session=1`, `Path=/; SameSite=Lax`, **không** `Expires`/`Max-Age` |
-| Số message lưu | **Toàn bộ hội thoại trong phiên trình duyệt** (không cắt còn 9), kèm citations |
-| Ngữ cảnh gửi request | **9 message gần nhất trước tin mới** + tin mới |
-| Nơi lưu | Trình duyệt người dùng (theo origin), **không** lưu DB server |
+| Nơi lưu | PostgreSQL `job_service`: `chat_conversations`, `chat_messages` (migration `V10__create_chat_history.sql`) |
+| Cookie phiên | `rjp_chat_session=<UUID>`, `HttpOnly`, `Path=/`, `SameSite=Lax`, session cookie (không `Expires`/`Max-Age`), `Secure` theo `CHAT_COOKIE_SECURE` |
+| Trình duyệt | Chỉ giữ state UI tạm thời trong bộ nhớ; **không** dùng `localStorage`, không set JS cookie |
+| Ngữ cảnh LLM | Tối đa `CHAT_MAX_HISTORY` (9) message gần nhất đọc từ DB + tin mới |
+| Giới hạn hội thoại | `CHAT_MAX_CONVERSATION_MESSAGES` mặc định **100** message (user + assistant), clamp 2–100 |
+| Dữ liệu lưu | Nội dung user/assistant, citations, provider, model, prompt profile, locale, mode (`RAG/TOOL/FOLLOW_UP/DETAIL/COMPARISON/COUNT/STATS`), degraded, latency, `system_prompt` snapshot, `tool_trace`, `request_meta` |
+| Admin | Trang riêng `/vi/admin/chat-history` + `/api/admin/chat-conversations` (JWT `ADMIN`) |
 
 ### Cơ chế
 
-1. Khi widget mount: nếu **không** có cookie `rjp_chat_session` → xoá `localStorage` key `rjp:chat:v1`,
-   sau đó set session cookie mới.
-2. Nếu có cookie → đọc và chuẩn hoá **toàn bộ** lịch sử từ `localStorage` (bỏ entry hỏng, chỉ nhận `user`/`assistant`, không cắt 9).
-3. Khi gửi câu mới:
-   - `history` = **9 tin gần nhất** trước tin mới (chỉ gồm `role` + `content`),
-   - `message` = tin mới,
-   - backend tự thêm system prompt + knowledge + job context.
-   - Tổng gửi cho provider tối đa: 1 system + 9 history + 1 tin mới = 11 message.
-   - Backend vẫn validate `history` tối đa 9 (`@Size(max = 9)`).
-4. Sau khi có trả lời: thêm câu trả lời vào danh sách và lưu **toàn bộ** (không cắt 9).
-5. System prompt **không** lưu ở browser.
+1. Chat anonymous không cần đăng nhập. Lần POST đầu tiên chưa có cookie hợp lệ → backend tạo conversation UUID mới và trả `Set-Cookie: rjp_chat_session=<UUID>` (`HttpOnly`). Cookie cũ `rjp_chat_session=1` được coi là không hợp lệ.
+2. Khi widget mount: gọi `GET /api/chat/history`; backend đọc cookie và trả messages từ DB để render lại. Không có cookie → `messages: []` (welcome); frontend không tự tạo cookie hay lưu localStorage.
+3. Khi gửi tin mới: `POST /api/chat` chỉ gửi `{message, locale}`.
+   - Backend resolve conversation theo cookie; nếu conversation chưa tồn tại/đã đóng/không còn đủ chỗ cho 2 message → tạo conversation mới.
+   - Backend đọc tối đa `CHAT_MAX_HISTORY` message gần nhất từ DB làm history cho LLM, retrieve job public + build prompt, gọi provider/tool, sanitize answer.
+   - Backend lưu **cặp user + assistant** trong một transaction cùng metadata trace; thành công trả `answer/citations/degraded/conversation_id`.
+   - Lỗi ghi DB → log warning, câu trả lời chat vẫn trả về bình thường.
+   - Retry sau lỗi mạng/500 chỉ giữ tin user tạm thời ở UI, gửi lại đúng tin đó (không nhân đôi); request lỗi hoàn toàn không được lưu DB.
+4. **Giới hạn 100 message**: đếm cả user + assistant. Sau lượt làm `message_count >= max` → conversation được set `closed_at`; message kế tiếp với cookie cũ tự tạo conversation mới + cookie mới. Conversation cũ vẫn giữ trong DB cho Admin xem.
+5. `system_prompt`, `tool_trace`, `request_meta` chỉ lưu DB/trả cho Admin; `GET /api/chat/history` public chỉ trả `role`, `content`, `citations`, `created_at`.
+6. `chat_settings` (cấu hình AI) là bảng riêng; không liên quan dữ liệu hội thoại.
 
 ### Hành vi
 
 | Hành động | Lịch sử chat |
 |---|---|
-| Refresh trang / chuyển trang | Giữ |
-| Thu nhỏ rồi mở lại widget | Giữ |
-| Đóng tab rồi mở lại, trình duyệt vẫn mở | Giữ |
-| Mở tab mới cùng trình duyệt | Giữ (các tab đang mở còn đồng bộ qua sự kiện `storage`) |
-| Tắt hẳn trình duyệt | Mất (session cookie mất → lần sau mount xoá `localStorage`) |
-| Xoá cookie/site data | Mất |
-| Trình duyệt bật “restore tabs/session” | Có thể khôi phục cả session cookie → lịch sử có thể còn; xoá cookie/site data để xoá |
+| Refresh trang / chuyển trang | Còn (tải lại từ DB theo cookie) |
+| Thu nhỏ rồi mở lại widget | Còn (state trong bộ nhớ) |
+| Đóng tab rồi mở lại, trình duyệt vẫn mở | Còn (session cookie còn → GET history từ DB) |
+| Mở tab mới cùng trình duyệt | Còn (cùng cookie; GET history từ DB) |
+| Tắt hẳn trình duyệt | Widget bắt đầu conversation mới (session cookie mất); hội thoại cũ **vẫn còn DB** và Admin xem được |
+| Xoá cookie | Lần POST sau tạo conversation mới; hội thoại cũ vẫn còn DB |
+| Admin xem/xoá | `/vi/admin/chat-history`: xem list/filter/detail prompt/tool trace, xoá hội thoại + messages |
 
-`localStorage` lưu vài KB, không tốn storage server; đổi lại user có thể xem/sửa bằng DevTools,
-vì vậy backend vẫn validate history và không tin nội dung từ client.
+### Admin API (JWT role `ADMIN`)
+
+| Method + path | Mô tả |
+|---|---|
+| `GET /api/admin/chat-conversations` | Danh sách conversation: `page`, `page_size` (1–100), `q` (keyword message), `provider`, `model`, `prompt_profile`, `mode`, `degraded`, `has_tools`, `from`/`to` (ISO-8601, lọc theo `updated_at`). Trả `PageResponse` summary (`id`, timestamps, provider/model/profile, `message_count`, `last_mode`, `has_tools`, `has_degraded`, excerpt `first_message`/`last_message`). |
+| `GET /api/admin/chat-conversations/{id}` | Chi tiết conversation + toàn bộ messages kèm citations, system prompt, tool trace, request meta, latency; `404 chat.conversation_not_found` nếu không có. |
+| `DELETE /api/admin/chat-conversations/{id}` | Xoá conversation + cascade toàn bộ messages; 404 nếu không tồn tại. |
+
+- Filter `q`, `mode`, `degraded`, `has_tools` match theo **bất kỳ message nào** trong hội thoại; `degraded=false`/`has_tools=false` dùng `NOT EXISTS` tránh false-positive.
+- Không có public endpoint nào trả `system_prompt`/`tool_trace`/`request_meta` hay cho phép xoá hội thoại.
+
+### Admin UI
+
+- Route **`/[locale]/admin/chat-history`**, link **Lịch sử chat** trong sidebar Admin; i18n vi/en.
+- Danh sách: thời gian cập nhật, câu hỏi đầu/câu trả lời cuối, số message, provider/model/profile, mode gần nhất, badge `TOOL`/`DEGRADED`/`Đã đóng`; filter keyword/model/provider/profile/mode/degraded/tool/khoảng ngày; debounce 300ms; phân trang; reset filter.
+- Chi tiết: metadata hội thoại; timeline message; citations link locale-aware; các khối collapsible **System prompt** (có nút Sao chép), **Tool trace**, **Request meta**; nút **Xoá hội thoại** có confirm.
 
 ## 9. Admin AI settings (UI + API)
 
@@ -483,7 +541,8 @@ Mở `http://localhost:3000/vi`, nhấn nút chat ở góc phải dưới.
 Chạy từ thư mục gốc repo (dùng subshell để không đổi `cwd`):
 
 ```bash
-# Backend: validation, rate limit, fallback, retrieval/comparison, prompt profiles, AI settings
+# Backend: validation, rate limit, fallback, retrieval/comparison, prompt profiles, AI settings,
+# DB chat history + cookie/history endpoint + Admin chat history API
 (cd services/job-service && ./mvnw test)
 
 # Frontend unit + build
@@ -500,18 +559,22 @@ Chạy từ thư mục gốc repo (dùng subshell để không đổi `cwd`):
 `E2E_CHROMIUM_EXECUTABLE_PATH` có thể trỏ tới Chromium có sẵn để khỏi tải browser mới.
 Public e2e tự tạo job riêng qua API nên không phụ thuộc job demo nằm trong top 9.
 
-E2E chat mock kiểm tra: hiện/ẩn theo route, mở/thu nhỏ/Esc, gửi tin + citation, typing/error/retry,
-unread badge, persistence qua refresh/tab mới, xoá cookie, giới hạn 9 history, mobile, tiếng Anh,
-render bold/link an toàn. E2E `admin-ai.spec.ts` mock API kiểm tra form, test-before-save,
-lỗi test, reset trạng thái khi sửa field và không lộ key.
+E2E chat mock kiểm tra: hiện/ẩn theo route, mở/thu nhỏ/Esc, gửi tin + citation, request chỉ có `{message, locale}`,
+typing/error/retry, unread badge, tải history từ `GET /api/chat/history`, persistence qua refresh/tab mới nhờ cookie HttpOnly,
+xoá cookie tạo phiên mới (không có localStorage/JS cookie), mobile, tiếng Anh, render bold/link an toàn.
+E2E `admin-ai.spec.ts` kiểm tra form/test-before-save/toggle tool calling; `admin-chat-history.spec.ts` kiểm tra
+list/filter/detail (system prompt/tool trace/citations)/delete và error/retry. Bộ Playwright full hiện có 33 test.
 
 ### Kiểm tra tay với Ollama thật
 
 - Hỏi tiếng Việt (`Tìm việc Java remote lương trên 1500 USD`) → trả tiếng Việt, `degraded=false`, có citations.
 - Hỏi tiếng Anh (`Find remote React jobs and their salary`) → trả tiếng Anh, có citations React.
 - Hỏi thông tin ngoài phạm vi (ví dụ `What is the capital of Mars?`) → không bịa dữ liệu nền tảng.
-- Gửi nhiều hơn 2 lượt → kiểm tra request `/api/chat` chỉ gửi history ≤ 9.
-- Refresh, mở tab mới, đóng tab/mở lại khi browser còn mở → còn lịch sử; tắt hẳn browser → mất lịch sử.
+- Gửi nhiều lượt → request `/api/chat` chỉ có `message` + `locale`; backend tự lấy tối đa 9 message gần nhất từ DB.
+- Refresh, mở tab mới, đóng tab/mở lại khi browser còn mở → còn lịch sử (tải từ DB theo cookie); tắt hẳn browser → conversation mới, hội thoại cũ vẫn còn trong DB/Admin.
+- Kiểm tra DB: `chat_conversations`/`chat_messages` có metadata (mode, provider, model, prompt profile, citations, `system_prompt`, `tool_trace`); không có `localStorage` `rjp:chat:v1`; cookie `rjp_chat_session` là HttpOnly.
+- Admin `/vi/admin/chat-history`: xem list/filter, mở detail thấy timeline, citations, System prompt, Tool trace; xoá hội thoại xoá cả messages.
+- Giới hạn: hạ `CHAT_MAX_CONVERSATION_MESSAGES` nhỏ (hoặc dùng test) → hội thoại đủ giới hạn tự tạo hội thoại mới; hội thoại cũ vẫn xem được trong Admin.
 - Hỏi `vậy job java nào lương cao nhất` → câu trả lời tự nhiên, có tên job/công ty/lương;
   không xuất hiện `id=`, `company=`, `category=`, `tags=`, `|` hay URL thô.
 - Hỏi `hiện tại những job python nào lương cao nhất` → liệt kê job kèm lương + hình thức
@@ -538,8 +601,10 @@ lỗi test, reset trạng thái khi sửa field và không lộ key.
 | 429 khi hỏi nhiều | Vượt 20 request/5 phút/IP; chờ cửa sổ mới hoặc tăng `CHAT_RATE_LIMIT` khi dev |
 | Trả lời không có citation | Câu hỏi không khớp job/tag/category/lương nào; thử từ khoá cụ thể hơn |
 | Trả lời thiếu thông tin HR | Bot chỉ trả lời từ job public + `knowledge.md`; không có dữ liệu private Admin/HR |
-| Lịch sử không mất sau khi tắt browser | Browser bật restore session; xoá cookie `rjp_chat_session` hoặc site data |
-| Mất lịch sử sau khi tắt browser | Hành vi đúng thiết kế (session cookie hết hạn khi tắt hẳn browser) |
+| Lịch sử không mất sau khi tắt browser | Browser bật restore session nên session cookie có thể còn; xoá cookie `rjp_chat_session`/site data để bắt đầu hội thoại mới. Hội thoại cũ vẫn nằm trong DB cho Admin |
+| Mất lịch sử trên widget sau khi tắt browser | Đúng thiết kế: session cookie mất → conversation mới; dữ liệu cũ vẫn xem ở Admin `/admin/chat-history` |
+| Hội thoại tự tạo mới sau 100 message | Đúng thiết kế giới hạn `CHAT_MAX_CONVERSATION_MESSAGES`; conversation cũ vẫn còn trong DB/Admin |
+| Admin không thấy hội thoại | Kiểm tra đã chat thành công (lưu DB) chưa, DB `chat_conversations`/`chat_messages` có dòng chưa; lỗi DB được log cảnh báo nhưng không làm fail chat |
 | Trả lời có `[text](/jobs/...)` dạng markdown | UI render thành link locale-aware; citations vẫn có chip riêng |
 | Test AI settings báo `CHAT_SETTINGS_ENC_KEY` chưa cấu hình | Thêm `CHAT_SETTINGS_ENC_KEY=$(openssl rand -base64 32)` vào `infrastructure/.env` rồi restart `job-service`; key local không commit |
 | Test AI settings trả `chat.test_failed` | Kiểm tra Base URL/model/API key, provider có reachable từ container không; xem log `job-service` (không log key) |
@@ -550,8 +615,9 @@ lỗi test, reset trạng thái khi sửa field và không lộ key.
 ### Khác
 
 - Chưa có streaming response; request chờ đủ câu trả lời từ provider.
-- Chưa dùng function calling; retrieval dựa trên DB + keyword/tag/category/salary/comparison intent,
-  chưa dùng embedding/vector search.
+- Tool calling hybrid chỉ dành cho model ngoài (OpenAI/DeepSeek/Gemini/custom) qua toggle; Ollama local
+  luôn dùng deterministic RAG. Chưa test tool calling với API key thật; retrieval vẫn dựa trên DB +
+  keyword/tag/category/salary/comparison intent, chưa dùng embedding/vector search.
 - Model ngoài chưa được test thật với API key trong quá trình phát triển (chỉ test bằng mock HTTP
   server trong integration test và test Ollama thật qua Admin UI). Cần thử key thật khi có.
 - Gemini dùng endpoint OpenAI-compatible, chưa hỗ trợ native Gemini API.
@@ -561,8 +627,11 @@ lỗi test, reset trạng thái khi sửa field và không lộ key.
 - Rate limit/retrieval đủ cho 1 instance local; chưa tối ưu cho multi-instance.
 - Sắp hạng lương dùng `salary_max`/`salary_min` với `NULLS LAST`; job có lương "từ X" (max null)
   có thể xếp sau job có max thấp hơn. Chưa dùng biểu thức `COALESCE` trong DB.
-- E2E tạo HR/job test trong DB local; dọn các job `e2e-%` nếu muốn giữ lại đúng 22 job demo.
-- Lịch sử chat lưu toàn bộ trong phiên bằng `localStorage`; nếu hội thoại rất dài chạm quota trình duyệt,
-  lần lưu sau có thể bị bỏ qua (chưa thêm giới hạn kỹ thuật lớn).
+- E2E tạo HR/job test trong DB local; dọn các job `e2e-%` nếu muốn giữ lại đúng 22 job demo. E2E chat/admin-chat-history mock API nên không tạo conversation thật trong DB.
+- Lịch sử chat lưu DB không có retention tự động; Admin có thể xoá từng hội thoại trong `/admin/chat-history`.
+  Chat anonymous dùng cookie UUID là bearer cho `GET /api/chat/history`; chưa gắn user id và chưa có rate limit riêng cho GET history.
+  Hội thoại cũ sau khi rotate (đủ 100 message) vẫn nằm trong DB đến khi Admin xoá.
+- Lưu `system_prompt` snapshot/tool trace trên mỗi assistant message để Admin xem lại; không lưu API key/token;
+  `system_prompt`/`tool_trace` không được trả qua public API.
 - Câu trả lời do LLM sinh có thể không ổn định giữa các lần; citations lấy trực tiếp từ DB nên vẫn đáng tin để mở job.
 - Chưa deploy VPS/native; chỉ chạy local bằng Docker theo phạm vi MVP.

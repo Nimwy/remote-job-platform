@@ -226,9 +226,10 @@ E2E_ADMIN_EMAIL="$ADMIN_EMAIL" E2E_ADMIN_PASSWORD="$ADMIN_PASSWORD" npx playwrig
 | `auth.spec.ts` | Admin/HR login UI, sai mật khẩu, route protected redirect |
 | `public.spec.ts` | trang chủ/search/chi tiết/category/tag, i18n, JSON-LD; tự seed job riêng qua API |
 | `hr.spec.ts` | HR dashboard, tạo job qua form → gửi duyệt → Admin duyệt |
-| `admin.spec.ts` | Admin login, 4 màn quản trị, duyệt pending job |
-| `chat.spec.ts` | ChatWidget ẩn/hiện theo route, gửi tin + citation, thu nhỏ/Esc, persistence + cookie, lưu full hội thoại nhưng gửi tối đa 9 history, retry/unread, mobile, English, render bold/link an toàn (mock `/api/chat`) |
-| `admin-ai.spec.ts` | Admin `/vi/admin/ai`: test-before-save, lưu cấu hình OpenAI, key masked/không lộ raw key, test fail giữ Lưu disabled, sửa field reset trạng thái test (mock `/api/admin/chat-settings**`) |
+| `admin.spec.ts` | Admin login, các màn quản trị, duyệt pending job |
+| `chat.spec.ts` | ChatWidget ẩn/hiện theo route, gửi tin + citation, request chỉ gồm `{message, locale}`, tải history từ `GET /api/chat/history` khi mount, persistence qua refresh/tab mới bằng cookie HttpOnly, xoá cookie tạo phiên mới (không localStorage/JS cookie), retry/unread, mobile, English, render bold/link an toàn (mock API) |
+| `admin-ai.spec.ts` | Admin `/vi/admin/ai`: test-before-save, lưu cấu hình OpenAI, toggle tool calling, key masked/không lộ raw key, test fail giữ Lưu disabled, sửa field reset trạng thái test (mock `/api/admin/chat-settings**`) |
+| `admin-chat-history.spec.ts` | Admin `/vi/admin/chat-history`: list, filter provider, mở detail thấy citations/system prompt/tool trace/request meta, xoá hội thoại; lỗi list → retry → empty (mock `/api/admin/chat-conversations**`) |
 
 **Seed dữ liệu**
 
@@ -255,8 +256,9 @@ npm test
 ```
 
 - Chạy `vitest run`, environment `node`, alias `@` → `src` (component test dùng Testing Library/jsdom).
-- Phạm vi: component (`CompanyLogo`, `JobForm.dirty`), hooks (`useAdmin`), services (`admin`, `auth`, `hr`, `jobs`),
-  lib (`api`, `date`, `structured-data`, `url`, `chat`: lưu/parse full hội thoại, cắt 9 tin khi gửi request, ẩn route;
+- Phạm vi: component (`CompanyLogo`, `JobForm.dirty`), hooks (`useAdmin`), services (`admin`, `auth`, `hr`, `jobs`,
+  `chatHistory`: query params boolean/filter, detail, DELETE), lib (`api`, `date`, `structured-data`, `url`,
+  `chat`: map history từ DB, lọc entry/citation lỗi, ẩn route — không còn localStorage;
   `aiSettings`: presets/required key/signature test-before-save).
 - CI frontend chạy `npm test` trước `npm run build`.
 - Dùng Testing Library/jsdom cho component test; UI luồng đầy đủ dùng Playwright ở mục 12.
@@ -274,15 +276,24 @@ cd services/job-service && ./mvnw test
 - `ChatServiceTest`: chọn prompt profile theo provider, comparison/follow-up/detail add-on theo intent,
   count/stats trả lời deterministic không gọi provider (vi/en, filter labels, nhóm job type/company),
   sanitizer raw field/bullet field-label/prompt leak, fallback dùng hình thức làm việc thay vì địa điểm Remote,
-  fallback khi provider lỗi.
+  fallback khi provider lỗi; persist trace DB cho RAG/COUNT/TOOL/DEGRADED, follow-up từ history DB,
+  không fail chat khi ghi DB lỗi, không dùng tool cho Ollama.
 - `ChatRetrievalIntegrationTest`: job public, loại pending/expired/blocked, category/salary/tag/keyword,
   sort lương cao/thấp, exact job comparison, tách phía Java/Python, location có dấu, không tăng views.
 - `ChatQueryPlannerIntegrationTest`: multi-filter (category + job type + salary range + location), salary max phrase,
   company filter/count (gồm tên tiếng Việt có dấu, loại pending), count multi-filter/English/zero,
   stats theo company/job type/overview/có filter, sort newest/salary desc + `salaryRequired`, limit `top N`,
   detail intent trả full public detail + contacts còn search thường không có contacts.
-- `ChatControllerIntegrationTest`: count/stats deterministic qua HTTP (không dùng câu trả lời stub provider),
-  follow-up citations public, chặn citation giả, history 9/10, validation.
+- `ChatControllerIntegrationTest`: chat lưu conversation/message DB + cookie HttpOnly/session; `GET /api/chat/history`
+  trả lời từ DB và không lộ prompt/tool trace/request meta; cookie cũ `1` tạo conversation mới; follow-up dùng citations
+  lưu DB; count/stats deterministic được lưu mode COUNT/STATS + system_prompt null; rotation khi đủ giới hạn (cookie mới);
+  client cũ gửi `history` bị bỏ qua; message quá dài 422.
+- `ChatHistorySchemaIntegrationTest`: Flyway V10 + Hibernate validate, lưu/đọc JSONB citations/tool trace/request meta,
+  cascade delete conversation → messages.
+- `ChatHistoryServiceIntegrationTest`: resolve/save turn + trace metadata, resume history, public history (không metadata),
+  rotate ở giới hạn 4 message, hard cap 100 (message_count 99 rotate, 98 còn nhận), chỉ đọc `maxHistory` gần nhất.
+- `AdminChatHistoryApiIntegrationTest`: 401/403, list + filter keyword/provider/model/profile/mode/degraded/has_tools/from/to,
+  pagination, detail đầy đủ system prompt/tool trace/citations/request meta, xoá cascade, validation filter/pagination → 422.
 - `ChatToolExecutorIntegrationTest`: JSON schema 5 tool, search/count/stats/company/detail public, lọc company/type/sort/limit,
   contacts HR chỉ ở `get_job_detail`, chặn tool lạ/JSON lỗi, không tăng `views`, loại job hidden.
 - `ChatToolCallingServiceTest`: loop tool → gửi assistant `tool_calls` + tool result → final answer, nhiều vòng,
@@ -291,13 +302,14 @@ cd services/job-service && ./mvnw test
   (arguments string và object), lượt cuối bỏ `tools`, gửi `tool_call_id`/assistant tool call, response rỗng báo lỗi.
 - `ChatToolCallingApiIntegrationTest`: `/api/chat` với DB settings + mock HTTP provider gọi tool `search_jobs`,
   citations từ tool, không tăng views; toggle off dùng RAG không gửi tools; count vẫn deterministic không gọi provider.
-- `AdminChatSettingsApiIntegrationTest`/`ChatSettingsServiceTest`: lưu/đọc `tool_calling_enabled`, mặc định true,
-  client cũ không gửi field giữ giá trị hiện có, env/DB resolve tool flag.
 - `CompanyApiIntegrationTest`: `/api/companies`, filter `company_slug` + sort `newest/salary_desc/salary_asc`,
   reject sort lạ, `PublicJobQueryService` không tăng views, loại job không public.
 - `ChatSettingsCryptoTest`: AES-GCM encrypt/decrypt nonce ngẫu nhiên, thiếu/sai key, tampered ciphertext.
-- `ChatSettingsServiceTest`: priority DB/env/stub, DB disabled, masking key.
+- `ChatSettingsServiceTest`: priority DB/env/stub, DB disabled, masking key, resolve tool flag.
 - `AdminChatSettingsApiIntegrationTest`: 401/403, GET stub/db, test connection qua mock `HttpServer`,
   PUT test-before-save, lưu key mã hoá + mask, giữ key cũ cùng provider, đổi provider thiếu key bị chặn,
-  Ollama lưu không cần key, DELETE reset.
+  Ollama lưu không cần key, toggle tool calling, DELETE reset.
+- `ChatHistorySchemaIntegrationTest`/`ChatHistoryServiceIntegrationTest`/`AdminChatHistoryApiIntegrationTest`/
+  `ChatControllerIntegrationTest`/`ChatServiceTest` cover lịch sử chat DB-only + API/UI Admin (xem trên).
 - Test key `CHAT_SETTINGS_ENC_KEY` cho integration test được inject trong `AbstractIntegrationTest`.
+- Tổng backend job-service hiện tại: 220 tests.
