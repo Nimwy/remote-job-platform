@@ -681,6 +681,37 @@ class ChatServiceTest {
     }
 
     @Test
+    void guardrailFallbackPreservesRelaxedFilterNotice() {
+        JobSearchCriteria criteria = new JobSearchCriteria(
+                null, null, List.of(), null, null, null, "Ha Noi", null,
+                null, "newest", List.of(), false);
+        ChatQueryPlan plan = new ChatQueryPlan(
+                ChatQueryPlan.Kind.SEARCH, criteria, 10, ChatQueryPlan.GroupBy.OVERVIEW,
+                ChatQueryPlan.SortMode.NEWEST, false, false, null, null,
+                List.of(), null, "Ha Noi", null, null, false);
+        RetrievalOutcome outcome = RetrievalOutcome.search(
+                plan, List.of(job()), List.of(RelaxedFilter.LOCATION));
+        when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(outcome);
+        when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList()))
+                .thenReturn("Công ty: Test Corp\nLương: 1000 - 2000 USD");
+
+        UUID conversationId = UUID.randomUUID();
+        ChatResponse response = service.chat(new ChatRequest("Tìm job Java ở Hà Nội", "vi"),
+                new ChatSession(conversationId, false, List.of()));
+
+        assertThat(response.answer())
+                .contains("Không có kết quả khớp chính xác; đã nới điều kiện: địa điểm Ha Noi",
+                        "Test Job", "Test Corp", "1000 - 2000 USD")
+                .doesNotContain("Công ty:", "Lương:");
+        ArgumentCaptor<SaveTurnRequest> captor = ArgumentCaptor.forClass(SaveTurnRequest.class);
+        verify(historyService).saveTurn(captor.capture());
+        Map<String, Object> requestMeta = captor.getValue().metadata().requestMeta();
+        assertThat(requestMeta)
+                .containsEntry("guardrail_fallback", "raw_dump")
+                .containsEntry("relaxed_filters", List.of("location"));
+    }
+
+    @Test
     void usesDetailAddonAndPublicContactsForExplicitJobDetail() {
         JobContext detailJob = new JobContext(
                 7L, "Test Job", "test-job", "Test Corp", "Backend", "fulltime",
@@ -725,7 +756,8 @@ class ChatServiceTest {
         ChatResponse response = service.chat(new ChatRequest("Chi tiết Test Job", "vi"));
 
         assertThat(response.answer())
-                .contains("Liên hệ HR công khai: email: hr@example.com")
+                .contains("Liên hệ HR công khai: email: hr@example.com",
+                        "Full description", "Full requirements")
                 .doesNotContain("id=", "company=", "địa điểm Remote");
         assertThat(response.degraded()).isFalse();
     }

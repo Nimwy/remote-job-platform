@@ -223,7 +223,12 @@ public class ChatService {
                 ToolChatResult toolResult = toolCallingService.chat(
                         (ToolCallingChatProvider) provider, toolPrompt, history);
                 List<JobContext> finalJobs = mergeToolJobs(jobs, toolResult);
-                SanitizedAnswer sanitized = sanitizeAnswer(toolResult.answer(), language, finalJobs);
+                boolean detailContext = followUp
+                        || (outcome != null && outcome.kind() == RetrievalOutcome.Kind.DETAIL)
+                        || toolResult.toolTrace().stream()
+                                .anyMatch(entry -> "get_job_detail".equals(entry.name()));
+                SanitizedAnswer sanitized = sanitizeAnswer(
+                        toolResult.answer(), language, finalJobs, outcome, detailContext);
                 String answer = sanitized.text();
                 String mode = toolResult.toolUsed() ? "TOOL" : normalMode;
                 Map<String, Object> meta = turnMeta(true, toolResult.toolUsed(), false, storedHistoryCount);
@@ -242,7 +247,9 @@ public class ChatService {
 
         try {
             String rawAnswer = provider.complete(baseSystemPrompt, history);
-            SanitizedAnswer sanitized = sanitizeAnswer(rawAnswer, language, jobs);
+            boolean detailContext = followUp
+                    || (outcome != null && outcome.kind() == RetrievalOutcome.Kind.DETAIL);
+            SanitizedAnswer sanitized = sanitizeAnswer(rawAnswer, language, jobs, outcome, detailContext);
             String answer = sanitized.text();
             Map<String, Object> meta = turnMeta(useTools, false, toolFallback, storedHistoryCount);
             putIntentMeta(meta, comparison, followUp, outcome);
@@ -926,42 +933,55 @@ public class ChatService {
         return value.stripTrailingZeros().toPlainString();
     }
 
-    private SanitizedAnswer sanitizeAnswer(String rawAnswer, String language, List<JobContext> jobs) {
+    private SanitizedAnswer sanitizeAnswer(String rawAnswer,
+                                           String language,
+                                           List<JobContext> jobs,
+                                           RetrievalOutcome outcome,
+                                           boolean detailContext) {
         if (rawAnswer == null || rawAnswer.isBlank()) {
-            return new SanitizedAnswer(fallbackFor(language, jobs), "empty_answer");
+            return new SanitizedAnswer(
+                    fallbackFor(language, jobs, outcome, detailContext), "empty_answer");
         }
         String answer = rawAnswer.trim();
         if (looksLikeRawDump(answer)) {
             log.warn("Chat provider returned raw job-context format; using concise fallback");
-            return new SanitizedAnswer(fallbackFor(language, jobs), "raw_dump");
+            return new SanitizedAnswer(
+                    fallbackFor(language, jobs, outcome, detailContext), "raw_dump");
         }
         if (looksLikePromptLeak(answer)) {
             log.warn("Chat provider leaked prompt/context sections; using concise fallback");
-            return new SanitizedAnswer(fallbackFor(language, jobs), "prompt_leak");
+            return new SanitizedAnswer(
+                    fallbackFor(language, jobs, outcome, detailContext), "prompt_leak");
         }
         if (looksLikeUrlLeak(answer)) {
             log.warn("Chat provider returned raw or markdown URL; using concise fallback");
-            return new SanitizedAnswer(fallbackFor(language, jobs), "url_leak");
+            return new SanitizedAnswer(
+                    fallbackFor(language, jobs, outcome, detailContext), "url_leak");
         }
         if (looksLikeDisallowedFormatting(answer)) {
             log.warn("Chat provider returned disallowed markdown/HTML formatting; using concise fallback");
-            return new SanitizedAnswer(fallbackFor(language, jobs), "disallowed_format");
+            return new SanitizedAnswer(
+                    fallbackFor(language, jobs, outcome, detailContext), "disallowed_format");
         }
         if (looksLikeChineseAnswer(answer)) {
             log.warn("Chat provider returned Chinese text; using concise fallback");
-            return new SanitizedAnswer(fallbackFor(language, jobs), "language_leak");
+            return new SanitizedAnswer(
+                    fallbackFor(language, jobs, outcome, detailContext), "language_leak");
         }
         if (looksLikeRemoteLocationAnswer(answer)) {
             log.warn("Chat provider described location as Remote; using concise fallback");
-            return new SanitizedAnswer(fallbackFor(language, jobs), "remote_location");
+            return new SanitizedAnswer(
+                    fallbackFor(language, jobs, outcome, detailContext), "remote_location");
         }
         if (!jobs.isEmpty() && looksLikeNotFoundAnswer(answer)) {
             log.warn("Chat provider denied existing job context; using concise fallback");
-            return new SanitizedAnswer(summarizeJobs(language, jobs), "not_found_despite_jobs");
+            return new SanitizedAnswer(
+                    fallbackFor(language, jobs, outcome, detailContext), "not_found_despite_jobs");
         }
         if (!jobs.isEmpty() && looksLikeInventedSalary(answer, jobs)) {
             log.warn("Chat provider returned salary/currency not present in job context; using concise fallback");
-            return new SanitizedAnswer(summarizeJobs(language, jobs), "invented_salary");
+            return new SanitizedAnswer(
+                    fallbackFor(language, jobs, outcome, detailContext), "invented_salary");
         }
         if (jobs.isEmpty() && looksLikeInventedJobsWhenEmpty(answer)) {
             log.warn("Chat provider invented job/salary data without job context; using concise fallback");
@@ -970,8 +990,28 @@ public class ChatService {
         return new SanitizedAnswer(answer, null);
     }
 
-    private String fallbackFor(String language, List<JobContext> jobs) {
-        return jobs.isEmpty() ? noJobsAnswer(language) : summarizeJobs(language, jobs);
+    private String fallbackFor(String language,
+                               List<JobContext> jobs,
+                               RetrievalOutcome outcome,
+                               boolean detailContext) {
+        if (jobs.isEmpty()) {
+            return noJobsAnswer(language);
+        }
+        String summary = summarizeJobs(language, jobs, detailContext);
+        if (outcome != null && !outcome.relaxedFilters().isEmpty()) {
+            List<String> labels = relaxedFilterLabels(
+                    outcome.plan(), outcome.relaxedFilters(), language);
+            if (!labels.isEmpty()) {
+                String notice = "en".equals(language)
+                        ? "No exact match; relaxed filters: " + String.join(", ", labels)
+                                + ". Showing broader results.\n"
+                        : "Không có kết quả khớp chính xác; đã nới điều kiện: "
+                                + String.join(", ", labels)
+                                + ". Dưới đây là kết quả gần nhất.\n";
+                return notice + summary;
+            }
+        }
+        return summary;
     }
 
     private boolean looksLikeNotFoundAnswer(String answer) {
@@ -1172,24 +1212,47 @@ public class ChatService {
     }
 
     private String summarizeJobs(String language, List<JobContext> jobs) {
+        return summarizeJobs(language, jobs, false);
+    }
+
+    private String summarizeJobs(String language, List<JobContext> jobs, boolean includeDetails) {
         List<JobContext> top = jobs.stream().limit(3).toList();
         StringBuilder builder = new StringBuilder();
-        if ("en".equals(language)) {
+        boolean en = "en".equals(language);
+        if (en) {
             builder.append(top.size() == 1 ? "A matching job: " : "Some matching jobs:\n");
             for (JobContext job : top) {
-                builder.append(describeJob("en", job)).append('\n');
-                appendContactsIfPresent(builder, job, true);
+                appendSummaryJob(builder, "en", job, includeDetails);
             }
             builder.append("See the source links below for details and HR contact.");
             return builder.toString().trim();
         }
         builder.append(top.size() == 1 ? "Tin phù hợp: " : "Một số tin phù hợp:\n");
         for (JobContext job : top) {
-            builder.append(describeJob("vi", job)).append('\n');
-            appendContactsIfPresent(builder, job, false);
+            appendSummaryJob(builder, "vi", job, includeDetails);
         }
         builder.append("Bạn có thể xem chi tiết và liên hệ HR trong tin tuyển dụng bên dưới.");
         return builder.toString().trim();
+    }
+
+    private void appendSummaryJob(StringBuilder builder,
+                                  String language,
+                                  JobContext job,
+                                  boolean includeDetails) {
+        boolean en = "en".equals(language);
+        builder.append(describeJob(language, job)).append('\n');
+        if (includeDetails) {
+            String description = promptBuilder.nullToEmpty(job.description());
+            String requirements = promptBuilder.nullToEmpty(job.requirements());
+            if (!description.isBlank() || !requirements.isBlank()) {
+                builder.append("  ").append(description);
+                if (!requirements.isBlank()) {
+                    builder.append(en ? " Requirements: " : " Yêu cầu: ").append(requirements);
+                }
+                builder.append('\n');
+            }
+        }
+        appendContactsIfPresent(builder, job, en);
     }
 
     private void appendContactsIfPresent(StringBuilder builder, JobContext job, boolean en) {
