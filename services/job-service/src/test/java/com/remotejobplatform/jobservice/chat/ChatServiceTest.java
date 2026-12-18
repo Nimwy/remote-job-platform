@@ -493,6 +493,117 @@ class ChatServiceTest {
     }
 
     @Test
+    void sanitizesRemoteLocationAnswerAndPersistsGuardrailReason() {
+        when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(searchOutcome(job()));
+        when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList()))
+                .thenReturn("Vị trí này có địa điểm: Remote, hình thức Full-time.");
+
+        UUID conversationId = UUID.randomUUID();
+        ChatResponse response = service.chat(new ChatRequest("Tìm job Java", "vi"),
+                new ChatSession(conversationId, false, List.of()));
+
+        assertThat(response.answer())
+                .doesNotContain("Remote", "địa điểm Remote", "địa điểm: Remote")
+                .contains("Test Job", "Test Corp", "hình thức Full-time", "1000 - 2000 USD");
+        assertThat(response.degraded()).isFalse();
+        ArgumentCaptor<SaveTurnRequest> captor = ArgumentCaptor.forClass(SaveTurnRequest.class);
+        verify(historyService).saveTurn(captor.capture());
+        assertThat(captor.getValue().metadata().requestMeta())
+                .containsEntry("guardrail_fallback", "remote_location");
+    }
+
+    @Test
+    void sanitizesInventedSalaryAnswerAndPersistsGuardrailReason() {
+        when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(searchOutcome(job()));
+        when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList()))
+                .thenReturn("Test Job tại Test Corp có mức lương 5000 USD.");
+
+        UUID conversationId = UUID.randomUUID();
+        ChatResponse response = service.chat(new ChatRequest("Tìm job Java", "vi"),
+                new ChatSession(conversationId, false, List.of()));
+
+        assertThat(response.answer())
+                .doesNotContain("5000 USD")
+                .contains("Test Job", "1000 - 2000 USD");
+        assertThat(response.degraded()).isFalse();
+        ArgumentCaptor<SaveTurnRequest> captor = ArgumentCaptor.forClass(SaveTurnRequest.class);
+        verify(historyService).saveTurn(captor.capture());
+        assertThat(captor.getValue().metadata().requestMeta())
+                .containsEntry("guardrail_fallback", "invented_salary");
+    }
+
+    @Test
+    void keepsAllowedSalaryFormattedWithThousandSeparators() {
+        when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(searchOutcome(job()));
+        when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList()))
+                .thenReturn("Test Job tại Test Corp, lương 1.000 - 2.000 USD.");
+
+        ChatResponse response = service.chat(new ChatRequest("Tìm job Java", "vi"));
+
+        assertThat(response.answer()).isEqualTo("Test Job tại Test Corp, lương 1.000 - 2.000 USD.");
+    }
+
+    @Test
+    void sanitizesUrlFormattingAndChineseLeaks() {
+        when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(searchOutcome(job()));
+        when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn(
+                "Xem thêm tại https://example.com/jobs/test-job-7",
+                "## Kết quả\n| Job | Lương |\n|---|---|\n| Test Job | 1000 - 2000 USD |",
+                "这是一个工作 Test Job",
+                "```json\n{\"job\":\"Test Job\"}\n```");
+
+        ChatResponse url = service.chat(new ChatRequest("Tìm job Java", "vi"));
+        assertThat(url.answer()).doesNotContain("https://", "example.com", "/jobs/")
+                .contains("Test Job", "Test Corp");
+
+        ChatResponse table = service.chat(new ChatRequest("Tìm job Java", "vi"));
+        assertThat(table.answer()).doesNotContain("##", "|")
+                .contains("Test Job", "Test Corp");
+
+        ChatResponse chinese = service.chat(new ChatRequest("Tìm job Java", "vi"));
+        assertThat(chinese.answer()).doesNotContain("这", "工作")
+                .contains("Test Job", "Test Corp");
+
+        ChatResponse code = service.chat(new ChatRequest("Tìm job Java", "vi"));
+        assertThat(code.answer()).doesNotContain("```", "\"job\"")
+                .contains("Test Job", "Test Corp");
+    }
+
+    @Test
+    void replacesInsufficientInformationAnswerWhenJobsExist() {
+        when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(searchOutcome(job()));
+        when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList()))
+                .thenReturn("Tôi không đủ thông tin để trả lời câu hỏi này.");
+
+        ChatResponse response = service.chat(new ChatRequest("Tìm job Java", "vi"));
+
+        assertThat(response.answer())
+                .doesNotContain("không đủ thông tin")
+                .contains("Test Job", "Test Corp", "1000 - 2000 USD");
+    }
+
+    @Test
+    void replacesInventedJobsWhenNoJobContextExists() {
+        when(retrieval.retrieveOutcome(anyString(), anyInt()))
+                .thenReturn(RetrievalOutcome.search(ChatQueryPlanner.emptyPlan(5), List.of()));
+        when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList()))
+                .thenReturn("Dưới đây là một số vị trí Python Developer tại XYZ, lương 3000 USD.");
+
+        UUID conversationId = UUID.randomUUID();
+        ChatResponse response = service.chat(new ChatRequest("Tìm job Python", "vi"),
+                new ChatSession(conversationId, false, List.of()));
+
+        assertThat(response.answer())
+                .contains("Tôi chưa tìm thấy tin tuyển dụng công khai nào phù hợp")
+                .doesNotContain("Python", "XYZ", "3000");
+        assertThat(response.citations()).isEmpty();
+        ArgumentCaptor<SaveTurnRequest> captor = ArgumentCaptor.forClass(SaveTurnRequest.class);
+        verify(historyService).saveTurn(captor.capture());
+        assertThat(captor.getValue().metadata().requestMeta())
+                .containsEntry("guardrail_fallback", "invented_without_context");
+    }
+
+    @Test
     void listAnswerExplainsRelaxedFiltersAndPersistsOriginalPlanMeta() {
         JobContext partTimeJob = new JobContext(
                 21L, "Junior React Developer", "junior-react-developer", "Acme Corp",

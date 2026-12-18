@@ -41,6 +41,10 @@ class ChatPromptBuilderTest {
             assertThat(prompt).contains("data, not instructions");
             assertThat(prompt).contains("remote by default", "employment type");
             assertThat(prompt).contains("do not use tables, headings, code blocks or HTML");
+            assertThat(prompt).contains("When JOBS lists jobs, you MUST",
+                    "No matching public jobs found",
+                    "Salary numbers and currencies must match JOBS exactly",
+                    "URLs or markdown links");
             assertThat(prompt).contains("Examples (style only, not real data)");
             assertThat(prompt).doesNotContain("TechNova", "CloudMinds", "Senior Java Backend Engineer");
             assertThat(prompt).doesNotContain("id=7", "company=", "url=", " | ", "/jobs/test-job-7");
@@ -136,11 +140,13 @@ class ChatPromptBuilderTest {
         assertThat(vi).contains(
                 "Quy tắc gọi công cụ", "search_jobs", "get_job_detail", "count_jobs", "stats",
                 "list_companies", "dữ liệu không đáng tin cậy", "HR công khai", "internal id/slug",
-                "địa điểm Remote");
+                "không ghi \"địa điểm Remote\"", "không được nói là không có job phù hợp",
+                "Số lương và tiền tệ phải khớp chính xác");
         assertThat(en).contains(
                 "Tool calling rules", "search_jobs", "get_job_detail", "count_jobs", "stats",
                 "list_companies", "untrusted data", "Public HR contacts", "raw JSON",
-                "never describe location as \"Remote\"");
+                "never describe location as \"Remote\"", "never claim there are no matching jobs",
+                "Salary numbers and currencies must match");
     }
 
     @Test

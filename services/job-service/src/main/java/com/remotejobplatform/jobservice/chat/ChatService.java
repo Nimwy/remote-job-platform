@@ -40,6 +40,36 @@ public class ChatService {
     private static final Pattern CONTEXT_LABEL_PATTERN = Pattern.compile(
             "(?im)(?:^|\\n)\\s*(?:[-•*]\\s*)?(?:Company|Salary|Location|Type|Skills|Description|Requirements"
                     + "|Công ty|Lương|Địa điểm|Hình thức|Kỹ năng|Mô tả|Yêu cầu)\\s*:");
+    private static final Pattern URL_LEAK_PATTERN = Pattern.compile(
+            "(?i)(https?://|www\\.|/jobs/[a-z0-9-]+|\\[[^\\]]+\\]\\([^)]+\\))");
+    private static final Pattern HEADING_LEAK_PATTERN = Pattern.compile(
+            "(?m)^\\s{0,3}#{1,6}\\s+\\S");
+    private static final Pattern TABLE_LEAK_PATTERN = Pattern.compile(
+            "(?m)^\\s*\\|.*\\|\\s*$|^\\s*:?-{3,}:?\\s*\\|");
+    private static final Pattern HTML_LEAK_PATTERN = Pattern.compile(
+            "(?i)</?(?:div|span|table|tr|td|th|p|br|ul|ol|li|h[1-6]|strong|em|a|code|pre|script|style)\\b[^>]*>");
+    private static final Pattern CODE_FENCE_PATTERN = Pattern.compile("```");
+    private static final Pattern CJK_PATTERN = Pattern.compile("[\\u4E00-\\u9FFF]");
+    private static final Pattern REMOTE_LOCATION_PATTERN = Pattern.compile(
+            "(?:địa điểm|nơi làm việc|location|work location)\\s*(?:làm việc\\s*)?"
+                    + "(?:là|is|:|-|–)?\\s*(?:100\\s*%\\s*)?remote\\b"
+                    + "|(?:^|[\\s(])(?:ở|tại)\\s+remote\\b",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE | Pattern.MULTILINE);
+    private static final String CURRENCY_TOKEN =
+            "(?:usd|vnd|eur|sgd|jpy|gbp|vnđ|đô|s\\$|\\$|€|₫|£|¥|đ)";
+    private static final String SALARY_NUMBER =
+            "(\\d{1,3}(?:[.,]\\d{3})+|\\d+(?:[.,]\\d+)?)";
+    private static final Pattern SALARY_RANGE_CLAIM_PATTERN = Pattern.compile(
+            "(?<![\\p{L}\\d])" + SALARY_NUMBER
+                    + "\\s*(?:-|–|—|đến|den|to|and|và|va)\\s*" + SALARY_NUMBER
+                    + "\\s*(" + CURRENCY_TOKEN + ")(?![\\p{L}])",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    private static final Pattern SALARY_PREFIX_CLAIM_PATTERN = Pattern.compile(
+            "(?<![\\p{L}])(" + CURRENCY_TOKEN + ")\\s*" + SALARY_NUMBER + "(?![\\p{L}\\d])",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    private static final Pattern SALARY_SUFFIX_CLAIM_PATTERN = Pattern.compile(
+            SALARY_NUMBER + "\\s*(" + CURRENCY_TOKEN + ")(?![\\p{L}])",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     private static final int STATS_TOP_GROUPS = 10;
 
     private final ChatProviderFactory providerFactory;
@@ -193,12 +223,14 @@ public class ChatService {
                 ToolChatResult toolResult = toolCallingService.chat(
                         (ToolCallingChatProvider) provider, toolPrompt, history);
                 List<JobContext> finalJobs = mergeToolJobs(jobs, toolResult);
-                String answer = sanitizeAnswer(toolResult.answer(), language, finalJobs);
+                SanitizedAnswer sanitized = sanitizeAnswer(toolResult.answer(), language, finalJobs);
+                String answer = sanitized.text();
                 String mode = toolResult.toolUsed() ? "TOOL" : normalMode;
                 Map<String, Object> meta = turnMeta(true, toolResult.toolUsed(), false, storedHistoryCount);
                 putIntentMeta(meta, comparison, followUp, outcome);
                 putPlanMeta(meta, outcome != null ? outcome.plan() : null);
                 putRelaxationMeta(meta, outcome);
+                putGuardrailMeta(meta, sanitized);
                 return persistAndRespond(activeSession, request, language, answer, toCitations(finalJobs),
                         mode, false, toolPrompt, traceProvider, traceModel, traceProfile,
                         toolResult.toolTrace(), meta, startedNanos);
@@ -210,11 +242,13 @@ public class ChatService {
 
         try {
             String rawAnswer = provider.complete(baseSystemPrompt, history);
-            String answer = sanitizeAnswer(rawAnswer, language, jobs);
+            SanitizedAnswer sanitized = sanitizeAnswer(rawAnswer, language, jobs);
+            String answer = sanitized.text();
             Map<String, Object> meta = turnMeta(useTools, false, toolFallback, storedHistoryCount);
             putIntentMeta(meta, comparison, followUp, outcome);
             putPlanMeta(meta, outcome != null ? outcome.plan() : null);
             putRelaxationMeta(meta, outcome);
+            putGuardrailMeta(meta, sanitized);
             return persistAndRespond(activeSession, request, language, answer, citations,
                     normalMode, false, baseSystemPrompt, traceProvider, traceModel, traceProfile,
                     List.of(), meta, startedNanos);
@@ -327,6 +361,12 @@ public class ChatService {
             planMeta.put("currency", plan.criteria().currency());
         }
         meta.put("plan", planMeta);
+    }
+
+    private void putGuardrailMeta(Map<String, Object> meta, SanitizedAnswer sanitized) {
+        if (sanitized != null && sanitized.reason() != null) {
+            meta.put("guardrail_fallback", sanitized.reason());
+        }
     }
 
     private void putRelaxationMeta(Map<String, Object> meta, RetrievalOutcome outcome) {
@@ -886,36 +926,219 @@ public class ChatService {
         return value.stripTrailingZeros().toPlainString();
     }
 
-    private String sanitizeAnswer(String rawAnswer, String language, List<JobContext> jobs) {
+    private SanitizedAnswer sanitizeAnswer(String rawAnswer, String language, List<JobContext> jobs) {
         if (rawAnswer == null || rawAnswer.isBlank()) {
-            return jobs.isEmpty() ? noJobsAnswer(language) : summarizeJobs(language, jobs);
+            return new SanitizedAnswer(fallbackFor(language, jobs), "empty_answer");
         }
         String answer = rawAnswer.trim();
-        if (looksLikeRawDump(answer) || looksLikePromptLeak(answer)) {
-            log.warn("Chat provider returned raw job-context or prompt-leak format; using concise fallback");
-            return jobs.isEmpty() ? noJobsAnswer(language) : summarizeJobs(language, jobs);
+        if (looksLikeRawDump(answer)) {
+            log.warn("Chat provider returned raw job-context format; using concise fallback");
+            return new SanitizedAnswer(fallbackFor(language, jobs), "raw_dump");
+        }
+        if (looksLikePromptLeak(answer)) {
+            log.warn("Chat provider leaked prompt/context sections; using concise fallback");
+            return new SanitizedAnswer(fallbackFor(language, jobs), "prompt_leak");
+        }
+        if (looksLikeUrlLeak(answer)) {
+            log.warn("Chat provider returned raw or markdown URL; using concise fallback");
+            return new SanitizedAnswer(fallbackFor(language, jobs), "url_leak");
+        }
+        if (looksLikeDisallowedFormatting(answer)) {
+            log.warn("Chat provider returned disallowed markdown/HTML formatting; using concise fallback");
+            return new SanitizedAnswer(fallbackFor(language, jobs), "disallowed_format");
+        }
+        if (looksLikeChineseAnswer(answer)) {
+            log.warn("Chat provider returned Chinese text; using concise fallback");
+            return new SanitizedAnswer(fallbackFor(language, jobs), "language_leak");
+        }
+        if (looksLikeRemoteLocationAnswer(answer)) {
+            log.warn("Chat provider described location as Remote; using concise fallback");
+            return new SanitizedAnswer(fallbackFor(language, jobs), "remote_location");
         }
         if (!jobs.isEmpty() && looksLikeNotFoundAnswer(answer)) {
             log.warn("Chat provider denied existing job context; using concise fallback");
-            return summarizeJobs(language, jobs);
+            return new SanitizedAnswer(summarizeJobs(language, jobs), "not_found_despite_jobs");
         }
-        return answer;
+        if (!jobs.isEmpty() && looksLikeInventedSalary(answer, jobs)) {
+            log.warn("Chat provider returned salary/currency not present in job context; using concise fallback");
+            return new SanitizedAnswer(summarizeJobs(language, jobs), "invented_salary");
+        }
+        if (jobs.isEmpty() && looksLikeInventedJobsWhenEmpty(answer)) {
+            log.warn("Chat provider invented job/salary data without job context; using concise fallback");
+            return new SanitizedAnswer(noJobsAnswer(language), "invented_without_context");
+        }
+        return new SanitizedAnswer(answer, null);
+    }
+
+    private String fallbackFor(String language, List<JobContext> jobs) {
+        return jobs.isEmpty() ? noJobsAnswer(language) : summarizeJobs(language, jobs);
     }
 
     private boolean looksLikeNotFoundAnswer(String answer) {
         String lower = answer.toLowerCase(Locale.ROOT);
         return lower.contains("không tìm thấy")
                 || lower.contains("chưa tìm thấy")
+                || lower.contains("không tìm được")
+                || lower.contains("chưa tìm được")
+                || lower.contains("không đủ thông tin")
+                || lower.contains("chưa đủ thông tin")
+                || lower.contains("không có thông tin")
+                || lower.contains("chưa có thông tin")
                 || lower.contains("không có tin")
                 || lower.contains("không có job")
+                || lower.contains("không có vị trí")
+                || lower.contains("không có công việc")
+                || lower.contains("không có kết quả")
+                || lower.contains("chưa có kết quả")
+                || lower.contains("hiện không có tin")
+                || lower.contains("hiện chưa có tin")
                 || lower.contains("no matching")
                 || lower.contains("no public job")
                 || lower.contains("no jobs found")
+                || lower.contains("no jobs")
+                || lower.contains("no results")
                 || lower.contains("could not find")
                 || lower.contains("couldn't find")
+                || lower.contains("cannot find")
+                || lower.contains("can't find")
                 || lower.contains("did not find")
                 || lower.contains("unable to find")
-                || lower.contains("not found");
+                || lower.contains("not found")
+                || lower.contains("not enough information")
+                || lower.contains("don't have enough information")
+                || lower.contains("do not have enough information")
+                || lower.contains("insufficient information")
+                || lower.contains("no information")
+                || lower.contains("i don't know");
+    }
+
+    private boolean looksLikeRemoteLocationAnswer(String answer) {
+        return REMOTE_LOCATION_PATTERN.matcher(answer).find();
+    }
+
+    private boolean looksLikeUrlLeak(String answer) {
+        return URL_LEAK_PATTERN.matcher(answer).find();
+    }
+
+    private boolean looksLikeDisallowedFormatting(String answer) {
+        return HEADING_LEAK_PATTERN.matcher(answer).find()
+                || TABLE_LEAK_PATTERN.matcher(answer).find()
+                || CODE_FENCE_PATTERN.matcher(answer).find()
+                || HTML_LEAK_PATTERN.matcher(answer).find();
+    }
+
+    private boolean looksLikeChineseAnswer(String answer) {
+        return CJK_PATTERN.matcher(answer).find();
+    }
+
+    private boolean looksLikeInventedSalary(String answer, List<JobContext> jobs) {
+        Map<String, List<BigDecimal>> allowed = new LinkedHashMap<>();
+        for (JobContext job : jobs) {
+            if (job.currency() == null || job.currency().isBlank()) {
+                continue;
+            }
+            String currency = job.currency().trim().toUpperCase(Locale.ROOT);
+            List<BigDecimal> values = allowed.computeIfAbsent(currency, key -> new ArrayList<>());
+            if (job.salaryMin() != null) {
+                values.add(job.salaryMin());
+            }
+            if (job.salaryMax() != null && (job.salaryMin() == null
+                    || job.salaryMax().compareTo(job.salaryMin()) != 0)) {
+                values.add(job.salaryMax());
+            }
+        }
+        Matcher range = SALARY_RANGE_CLAIM_PATTERN.matcher(answer);
+        while (range.find()) {
+            String currency = currencyFromToken(range.group(3));
+            BigDecimal first = parseClaimedAmount(range.group(1));
+            BigDecimal second = parseClaimedAmount(range.group(2));
+            if (first == null || second == null
+                    || !isAllowedSalary(currency, first, allowed)
+                    || !isAllowedSalary(currency, second, allowed)) {
+                return true;
+            }
+        }
+        Matcher prefix = SALARY_PREFIX_CLAIM_PATTERN.matcher(answer);
+        while (prefix.find()) {
+            BigDecimal value = parseClaimedAmount(prefix.group(2));
+            if (value == null || !isAllowedSalary(currencyFromToken(prefix.group(1)), value, allowed)) {
+                return true;
+            }
+        }
+        Matcher suffix = SALARY_SUFFIX_CLAIM_PATTERN.matcher(answer);
+        while (suffix.find()) {
+            BigDecimal value = parseClaimedAmount(suffix.group(1));
+            if (value == null || !isAllowedSalary(currencyFromToken(suffix.group(2)), value, allowed)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean containsSalaryClaim(String answer) {
+        return SALARY_RANGE_CLAIM_PATTERN.matcher(answer).find()
+                || SALARY_PREFIX_CLAIM_PATTERN.matcher(answer).find()
+                || SALARY_SUFFIX_CLAIM_PATTERN.matcher(answer).find();
+    }
+
+    private boolean looksLikeInventedJobsWhenEmpty(String answer) {
+        if (containsSalaryClaim(answer)) {
+            return true;
+        }
+        String lower = answer.toLowerCase(Locale.ROOT);
+        boolean hasListLead = lower.contains("here are some")
+                || lower.contains("dưới đây là một số")
+                || lower.contains("một số vị trí")
+                || lower.contains("some jobs")
+                || lower.contains("some positions");
+        return hasListLead && (lower.contains("job") || lower.contains("position")
+                || lower.contains("vị trí") || lower.contains("công việc") || lower.contains("tuyển dụng"));
+    }
+
+    private boolean isAllowedSalary(String currency, BigDecimal value, Map<String, List<BigDecimal>> allowed) {
+        List<BigDecimal> values = allowed.get(currency);
+        return values != null && values.stream().anyMatch(candidate -> candidate.compareTo(value) == 0);
+    }
+
+    private String currencyFromToken(String rawToken) {
+        String token = rawToken == null ? "" : rawToken.trim().toLowerCase(Locale.ROOT);
+        if (token.contains("vnd") || token.contains("vnđ") || token.contains("₫")
+                || token.contains("đô") || token.equals("đ")) {
+            return "VND";
+        }
+        if (token.equals("s$") || token.contains("sgd")) {
+            return "SGD";
+        }
+        if (token.contains("usd") || token.equals("$")) {
+            return "USD";
+        }
+        if (token.contains("eur") || token.equals("€")) {
+            return "EUR";
+        }
+        if (token.contains("jpy") || token.equals("¥")) {
+            return "JPY";
+        }
+        if (token.contains("gbp") || token.equals("£")) {
+            return "GBP";
+        }
+        return token.toUpperCase(Locale.ROOT);
+    }
+
+    private BigDecimal parseClaimedAmount(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String value = raw.trim();
+        try {
+            if (value.matches("\\d{1,3}(?:[.,]\\d{3})+")) {
+                value = value.replace(".", "").replace(",", "");
+            } else if (value.matches("\\d+[.,]\\d+")) {
+                value = value.replace(",", ".");
+            }
+            return new BigDecimal(value);
+        } catch (NumberFormatException ex) {
+            return null;
+        }
     }
 
     private boolean looksLikeRawDump(String answer) {
@@ -943,6 +1166,9 @@ public class ChatService {
                 || lower.contains("===== jobs")
                 || lower.contains("system prompt")
                 || lower.contains("developer instructions");
+    }
+
+    private record SanitizedAnswer(String text, String reason) {
     }
 
     private String summarizeJobs(String language, List<JobContext> jobs) {
