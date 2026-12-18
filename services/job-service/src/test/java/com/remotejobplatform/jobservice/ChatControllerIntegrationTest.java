@@ -23,6 +23,9 @@ import com.remotejobplatform.jobservice.chat.ChatProperties;
 
 import jakarta.servlet.http.Cookie;
 
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
 class ChatControllerIntegrationTest extends AbstractIntegrationTest {
 
     @Autowired
@@ -33,6 +36,8 @@ class ChatControllerIntegrationTest extends AbstractIntegrationTest {
 
     @Autowired
     private ChatProperties chatProperties;
+
+    private final JsonMapper jsonMapper = JsonMapper.builder().build();
 
     private Long javaJobId;
 
@@ -280,6 +285,44 @@ class ChatControllerIntegrationTest extends AbstractIntegrationTest {
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.answer").isNotEmpty());
+    }
+
+    @Test
+    void partTimeHighestSalaryQueryRetrievesPartTimeJobAndPersistsPlan() throws Exception {
+        Long categoryId = jdbcTemplate.queryForObject(
+                "SELECT id FROM categories WHERE slug = 'frontend'", Long.class);
+        Long partTimeJobId = jdbcTemplate.queryForObject("""
+                INSERT INTO jobs (hr_user_id, category_id, title, slug, job_type, location, timezone,
+                                  salary_min, salary_max, currency, description, requirements, status,
+                                  views, expires_at, created_at, updated_at)
+                VALUES (1001, ?, 'Junior React Developer', 'junior-react-parttime', 'parttime',
+                        'Remote', 'UTC+7', 600, 1000, 'USD',
+                        'Build React UI part-time', '1+ year React', 'approved',
+                        0, NULL, now(), now())
+                RETURNING id
+                """, Long.class, categoryId);
+
+        mockMvc.perform(post("/api/chat")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"message":"việc bán thời gian nào có lương cao nhất","locale":"vi"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.degraded").value(false))
+                .andExpect(jsonPath("$.citations.length()").value(1))
+                .andExpect(jsonPath("$.citations[0].url")
+                        .value("/jobs/junior-react-parttime-" + partTimeJobId));
+
+        Map<String, Object> assistant = latestAssistantMessage();
+        JsonNode requestMeta = jsonMapper.readTree(String.valueOf(assistant.get("request_meta")));
+        JsonNode planMeta = requestMeta.get("plan");
+        assertThat(planMeta.get("kind").asText()).isEqualTo("SEARCH");
+        assertThat(planMeta.get("job_type").asText()).isEqualTo("parttime");
+        assertThat(planMeta.get("sort").asText()).isEqualTo("SALARY_DESC");
+        assertThat(planMeta.get("salary_required").asBoolean()).isTrue();
+        assertThat(planMeta.get("limit").asInt()).isEqualTo(5);
+        assertThat(String.valueOf(assistant.get("system_prompt")))
+                .contains("Junior React Developer", "Part-time");
     }
 
     @Test

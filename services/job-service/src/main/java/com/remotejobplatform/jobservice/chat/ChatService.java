@@ -108,15 +108,19 @@ public class ChatService {
             }
             if (outcome != null && outcome.kind() == RetrievalOutcome.Kind.COUNT) {
                 String answer = countAnswer(language, outcome);
+                Map<String, Object> meta = deterministicMeta(storedHistoryCount);
+                putPlanMeta(meta, outcome.plan());
                 return persistAndRespond(activeSession, request, language, answer, toCitations(jobs),
                         "COUNT", false, null, traceProvider, traceModel, traceProfile,
-                        List.of(), deterministicMeta(storedHistoryCount), startedNanos);
+                        List.of(), meta, startedNanos);
             }
             if (outcome != null && outcome.kind() == RetrievalOutcome.Kind.STATS) {
                 String answer = statsAnswer(language, outcome);
+                Map<String, Object> meta = deterministicMeta(storedHistoryCount);
+                putPlanMeta(meta, outcome.plan());
                 return persistAndRespond(activeSession, request, language, answer, List.of(),
                         "STATS", false, null, traceProvider, traceModel, traceProfile,
-                        List.of(), deterministicMeta(storedHistoryCount), startedNanos);
+                        List.of(), meta, startedNanos);
             }
         }
 
@@ -163,6 +167,7 @@ public class ChatService {
                 String mode = toolResult.toolUsed() ? "TOOL" : normalMode;
                 Map<String, Object> meta = turnMeta(true, toolResult.toolUsed(), false, storedHistoryCount);
                 putIntentMeta(meta, comparison, followUp, outcome);
+                putPlanMeta(meta, outcome != null ? outcome.plan() : null);
                 return persistAndRespond(activeSession, request, language, answer, toCitations(finalJobs),
                         mode, false, toolPrompt, traceProvider, traceModel, traceProfile,
                         toolResult.toolTrace(), meta, startedNanos);
@@ -177,6 +182,7 @@ public class ChatService {
             String answer = sanitizeAnswer(rawAnswer, language, jobs);
             Map<String, Object> meta = turnMeta(useTools, false, toolFallback, storedHistoryCount);
             putIntentMeta(meta, comparison, followUp, outcome);
+            putPlanMeta(meta, outcome != null ? outcome.plan() : null);
             return persistAndRespond(activeSession, request, language, answer, citations,
                     normalMode, false, baseSystemPrompt, traceProvider, traceModel, traceProfile,
                     List.of(), meta, startedNanos);
@@ -184,6 +190,7 @@ public class ChatService {
             log.warn("Chat provider failed: {}", ex.getMessage());
             Map<String, Object> meta = turnMeta(useTools, false, toolFallback, storedHistoryCount);
             putIntentMeta(meta, comparison, followUp, outcome);
+            putPlanMeta(meta, outcome != null ? outcome.plan() : null);
             meta.put("provider_error", true);
             return persistAndRespond(activeSession, request, language, fallbackAnswer(language), citations,
                     normalMode, true, baseSystemPrompt, traceProvider, traceModel, traceProfile,
@@ -239,6 +246,54 @@ public class ChatService {
         meta.put("comparison", comparison);
         meta.put("follow_up", followUp);
         meta.put("detail", outcome != null && outcome.kind() == RetrievalOutcome.Kind.DETAIL);
+    }
+
+    private void putPlanMeta(Map<String, Object> meta, ChatQueryPlan plan) {
+        if (meta == null || plan == null) {
+            return;
+        }
+        Map<String, Object> planMeta = new LinkedHashMap<>();
+        planMeta.put("kind", plan.kind().name());
+        planMeta.put("sort", plan.sortMode().name());
+        planMeta.put("limit", plan.limit());
+        planMeta.put("salary_required", plan.criteria() != null && plan.criteria().salaryRequired());
+        if (plan.groupBy() != null) {
+            planMeta.put("group_by", plan.groupBy().name());
+        }
+        if (hasText(plan.jobType())) {
+            planMeta.put("job_type", plan.jobType());
+        }
+        if (hasText(plan.companyName())) {
+            planMeta.put("company", plan.companyName());
+        }
+        if (hasText(plan.categoryName())) {
+            planMeta.put("category", plan.categoryName());
+        }
+        if (plan.tagNames() != null && !plan.tagNames().isEmpty()) {
+            planMeta.put("tags", plan.tagNames());
+        }
+        if (hasText(plan.locationName())) {
+            planMeta.put("location", plan.locationName());
+        }
+        if (plan.salaryMin() != null) {
+            planMeta.put("salary_min", plan.salaryMin());
+        }
+        if (plan.salaryMax() != null) {
+            planMeta.put("salary_max", plan.salaryMax());
+        }
+        if (plan.criteria() != null
+                && plan.criteria().keywords() != null
+                && !plan.criteria().keywords().isEmpty()) {
+            planMeta.put("keywords", plan.criteria().keywords());
+        }
+        if (plan.criteria() != null && hasText(plan.criteria().timezone())) {
+            planMeta.put("timezone", plan.criteria().timezone());
+        }
+        meta.put("plan", planMeta);
+    }
+
+    private boolean hasText(String value) {
+        return value != null && !value.isBlank();
     }
 
     private ChatResponse persistAndRespond(ChatSession session,

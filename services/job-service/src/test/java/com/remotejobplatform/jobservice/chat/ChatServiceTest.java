@@ -566,6 +566,37 @@ class ChatServiceTest {
     }
 
     @Test
+    void persistsPlanFiltersInRequestMeta() {
+        UUID conversationId = UUID.randomUUID();
+        JobSearchCriteria criteria = new JobSearchCriteria(
+                null, null, List.of(), "parttime", null, null, null, null,
+                null, "salary_desc", List.of(), true);
+        ChatQueryPlan plan = new ChatQueryPlan(
+                ChatQueryPlan.Kind.SEARCH, criteria, 5, ChatQueryPlan.GroupBy.OVERVIEW,
+                ChatQueryPlan.SortMode.SALARY_DESC, false, false, null, null,
+                List.of(), "parttime", null, null, null);
+        RetrievalOutcome outcome = new RetrievalOutcome(
+                RetrievalOutcome.Kind.SEARCH, List.of(job()), 1, List.of(), plan);
+        when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(outcome);
+        when(provider.complete(anyString(), anyList())).thenReturn("Có job part-time");
+
+        service.chat(new ChatRequest("việc bán thời gian nào có lương cao nhất", "vi"),
+                new ChatSession(conversationId, false, List.of()));
+
+        ArgumentCaptor<SaveTurnRequest> captor = ArgumentCaptor.forClass(SaveTurnRequest.class);
+        verify(historyService).saveTurn(captor.capture());
+        Map<String, Object> requestMeta = captor.getValue().metadata().requestMeta();
+        @SuppressWarnings("unchecked")
+        Map<String, Object> planMeta = (Map<String, Object>) requestMeta.get("plan");
+        assertThat(planMeta)
+                .containsEntry("kind", "SEARCH")
+                .containsEntry("job_type", "parttime")
+                .containsEntry("sort", "SALARY_DESC")
+                .containsEntry("limit", 5)
+                .containsEntry("salary_required", true);
+    }
+
+    @Test
     void persistsDeterministicCountTraceWithoutPrompt() {
         UUID conversationId = UUID.randomUUID();
         ChatSession session = new ChatSession(conversationId, false, List.of());

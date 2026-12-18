@@ -201,6 +201,65 @@ class ChatQueryPlannerIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void plansPartTimeHighestSalaryAliasesAndAllJobTypes() {
+        insertJob(1001L, "frontend", "junior-react-parttime", "Junior React Developer",
+                "parttime", "Remote", "600", "1000", 0, "approved");
+        insertJob(1001L, "backend", "parttime-lower", "Part Time Lower",
+                "parttime", "Remote", "300", "500", 1, "approved");
+        insertJob(1001L, "backend", "fulltime-high", "Full Time High",
+                "fulltime", "Remote", "5000", "7000", 0, "approved");
+        insertJob(1001L, "backend", "freelance-mid", "Freelance Mid",
+                "freelance", "Remote", "1500", "2500", 0, "approved");
+        insertJob(1001L, "backend", "contract-mid", "Contract Mid",
+                "contract", "Remote", "800", "1200", 0, "approved");
+
+        RetrievalOutcome highest = retrievalService.retrieveOutcome(
+                "việc bán thời gian nào có lương cao nhất", 5);
+        assertThat(highest.kind()).isEqualTo(RetrievalOutcome.Kind.SEARCH);
+        assertThat(highest.plan().jobType()).isEqualTo("parttime");
+        assertThat(highest.plan().sortMode()).isEqualTo(ChatQueryPlan.SortMode.SALARY_DESC);
+        assertThat(highest.plan().criteria().salaryRequired()).isTrue();
+        assertThat(highest.plan().criteria().keywords()).isEmpty();
+        assertThat(highest.plan().limit()).isEqualTo(5);
+        assertThat(highest.jobs()).extracting(JobContext::slug)
+                .containsExactly("junior-react-parttime", "parttime-lower");
+        assertThat(highest.jobs().getFirst().jobType()).isEqualTo("parttime");
+
+        RetrievalOutcome lowest = retrievalService.retrieveOutcome(
+                "job part-time lương thấp nhất", 5);
+        assertThat(lowest.plan().jobType()).isEqualTo("parttime");
+        assertThat(lowest.plan().sortMode()).isEqualTo(ChatQueryPlan.SortMode.SALARY_ASC);
+        assertThat(lowest.jobs().getFirst().slug()).isEqualTo("parttime-lower");
+
+        for (String query : new String[]{
+                "job bán thời gian lương cao nhất",
+                "job parttime lương cao nhất",
+                "part-time job nào lương cao nhất"}) {
+            RetrievalOutcome alias = retrievalService.retrieveOutcome(query, 5);
+            assertThat(alias.plan().jobType()).isEqualTo("parttime");
+            assertThat(alias.plan().sortMode()).isEqualTo(ChatQueryPlan.SortMode.SALARY_DESC);
+            assertThat(alias.jobs()).extracting(JobContext::slug)
+                    .containsExactly("junior-react-parttime", "parttime-lower");
+        }
+
+        RetrievalOutcome fullTime = retrievalService.retrieveOutcome(
+                "job toàn thời gian nào lương cao nhất", 5);
+        assertThat(fullTime.plan().jobType()).isEqualTo("fulltime");
+        assertThat(fullTime.plan().sortMode()).isEqualTo(ChatQueryPlan.SortMode.SALARY_DESC);
+        assertThat(fullTime.jobs().getFirst().slug()).isEqualTo("fulltime-high");
+
+        RetrievalOutcome contract = retrievalService.retrieveOutcome(
+                "job hợp đồng nào lương cao nhất", 5);
+        assertThat(contract.plan().jobType()).isEqualTo("contract");
+        assertThat(contract.jobs().getFirst().slug()).isEqualTo("contract-mid");
+
+        RetrievalOutcome freelance = retrievalService.retrieveOutcome(
+                "job freelance nào lương cao nhất", 5);
+        assertThat(freelance.plan().jobType()).isEqualTo("freelance");
+        assertThat(freelance.jobs().getFirst().slug()).isEqualTo("freelance-mid");
+    }
+
+    @Test
     void detailIntentReturnsFullPublicDetailWithContacts() {
         RetrievalOutcome detail = retrievalService.retrieveOutcome("Chi tiết Java Developer", 5);
         assertThat(detail.kind()).isEqualTo(RetrievalOutcome.Kind.DETAIL);
