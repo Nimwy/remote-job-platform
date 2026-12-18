@@ -9,9 +9,11 @@ Chatbot tư vấn việc làm remote cho Remote Job Platform, chạy **local b�
 - LLM chạy local trên **Ollama Windows** hoặc model ngoài (OpenAI / DeepSeek / Gemini /
   custom OpenAI-compatible) cấu hình qua Admin UI `/admin/ai`.
 - Lịch sử chat lưu **duy nhất trong DB PostgreSQL** (`job_service`), không dùng `localStorage`; chat anonymous dùng cookie HttpOnly, giới hạn 100 message/conversation và Admin xem lại tại `/admin/chat-history`.
-- Retrieval nền tảng là RAG + deterministic query planner + follow-up citations. **Tool calling hybrid**
-  (OpenAI-compatible tools loop) chỉ bật cho **model ngoài** (OpenAI/DeepSeek/Gemini/custom), có toggle bật/tắt,
-  fallback về RAG khi tool lỗi; **Ollama local luôn dùng RAG + query planner deterministic** (không gửi tools).
+- Retrieval nền tảng là RAG + deterministic query planner + follow-up citations. Planner hỗ trợ **top N 1–10**
+  (`CHAT_MAX_JOBS` mặc định **10**), alias job type/currency/skill/location, **no-result relaxation**, trả lời
+  deterministic cho **ranking/list/count/stats/company**, **salary stats** và guardrail sau provider.
+  **Tool calling hybrid** (OpenAI-compatible tools loop) chỉ bật cho **model ngoài** (OpenAI/DeepSeek/Gemini/custom),
+  có toggle bật/tắt, fallback về RAG khi tool lỗi; **Ollama local luôn dùng RAG + query planner deterministic** (không gửi tools).
 
 > Phạm vi hiện tại là MVP local. **Không deploy VPS/native** trong giai đoạn này; nhánh
 > `deploy/docker` giữ trạng thái Docker gốc, công việc chatbot nằm trên nhánh `feature/chatbot`.
@@ -55,17 +57,17 @@ Thành phần backend trong
 | Thành phần | Vai trò |
 |---|---|
 | `ChatController` | `POST /api/chat` (resolve cookie, set cookie khi conversation mới), `GET /api/chat/history`; lấy client IP cho rate limiter |
-| `ChatService` | Dựng prompt + history từ DB, chọn luồng tool calling (model ngoài + toggle) hay RAG, fallback RAG khi tool lỗi, sanitize output, gộp citations, trả degraded khi provider lỗi, ghi trace metadata để lưu DB |
+| `ChatService` | Dựng prompt/history từ DB, trả lời deterministic cho ranking/list/count/stats, chọn luồng tool calling (model ngoài + toggle) hay RAG, fallback RAG khi tool lỗi, sanitize/guardrail output, gộp citations, trả degraded khi provider lỗi, ghi trace metadata để lưu DB |
 | `ChatHistoryService` | Nguồn lưu lịch sử duy nhất: resolve session theo cookie, lưu cặp user+assistant kèm citations/provider/model/prompt/mode/system prompt/tool trace/latency, đọc history cho LLM/public, giới hạn message + rotate hội thoại |
 | `ChatSessionCookieService` | Đọc/ghi cookie phiên `rjp_chat_session=<UUID>` (HttpOnly, SameSite=Lax, session cookie, không JS access) |
 | `AdminChatHistoryService` | Query/delete lịch sử chat cho Admin: filter/pagination, detail parse JSONB, cascade delete |
 | `ChatToolCallingService` | Vòng lặp tool calling kiểu OpenAI: thực thi tool call, gửi kết quả lại model, tối đa `CHAT_TOOL_MAX_ROUNDS` vòng tool + 1 lần gọi cuối không gửi tools |
 | `ChatToolExecutor` | Allowlist 5 tool public có JSON schema, resolve filter có cấu trúc qua planner/`PublicJobQueryService`; chặn tool lạ/JSON lỗi, giới hạn kết quả, không tăng views |
-| `ChatPromptBuilder` | 2 profile prompt: `LOCAL` (Ollama) và `EXTERNAL` (OpenAI/DeepSeek/Gemini/custom) + add-on so sánh |
-| `ChatQueryAnalyzer` | Chuẩn hoá tiếng Việt không dấu, nhận diện intent so sánh/follow-up vi/en, tách phía so sánh |
-| `ChatQueryPlanner` | Phân tích câu hỏi thành `ChatQueryPlan` deterministic: multi-filter (category/tag, company, job type, lương min/max, địa điểm, keyword), sort `newest`/`salary_desc`/`salary_asc`, limit `top N`, intent `count`/`stats`/`detail` |
+| `ChatPromptBuilder` | 2 profile prompt: `LOCAL` (Ollama) và `EXTERNAL` (OpenAI/DeepSeek/Gemini/custom) + add-on so sánh/follow-up/detail/relaxation/tool calling; rule bắt buộc dùng JOBS, salary/currency chính xác, cấm URL/markdown/HTML |
+| `ChatQueryAnalyzer` | Chuẩn hoá tiếng Việt không dấu, nhận diện intent so sánh/follow-up vi/en, ordinal 1–10 (`job thứ N`, `job số N`, `the Nth job`) |
+| `ChatQueryPlanner` | Phân tích câu hỏi thành `ChatQueryPlan` deterministic: multi-filter (category/tag, company, job type + alias, lương min/max + currency, địa điểm + alias, keyword), sort `newest`/`salary_desc`/`salary_asc`, limit `top N` 1–10, intent `count`/`stats`/`detail`/company list |
 | `ChatLanguageDetector` | Nhận diện tiếng Việt/Anh theo nội dung tin nhắn; câu mơ hồ fallback `locale` |
-| `JobRetrievalService` | Thực thi plan qua `PublicJobQueryService`: search/count/stats/detail, exact title/slug, follow-up theo citations, `executeToolPlan`/`findPublicDetailForTool`; không tăng `views` |
+| `JobRetrievalService` | Thực thi plan qua `PublicJobQueryService`: search/count/stats + salary stats, no-result relaxation, exact title/slug, detail unique fallback, follow-up citations tới 10, `executeToolPlan`/`findPublicDetailForTool`; không tăng `views` |
 | `KnowledgeService` | Nạp `src/main/resources/chat/knowledge.md` |
 | `ChatRateLimiter` | Fixed-window in-memory theo IP; vượt ngưỡng trả `429 rate_limit_exceeded` |
 | `ChatSettingsService` / `ChatSettingsCrypto` | Lưu/đọc cấu hình provider trong DB, mã hoá API key AES-256-GCM |
@@ -160,22 +162,36 @@ Public endpoint đọc cookie `rjp_chat_session` và trả lịch sử conversat
     chống prompt injection/role-play/hỏi system prompt, chống lan man và markdown bảng/heading.
   - Chọn tự động theo provider đang active (`ollama` → LOCAL; còn lại → EXTERNAL).
   - Common rules: trả lời theo ngôn ngữ tin nhắn user, không tiếng Trung; được `**bold**` + bullet;
-    tối đa 3 bullet hoặc 2–3 đoạn ngắn; không bảng/heading/code block/HTML/URL.
+    tối đa 3 bullet hoặc 2–3 đoạn ngắn; không bảng/heading/code block/HTML/URL/markdown link.
+  - Grounding: khi JOBS có job **bắt buộc** trả lời từ JOBS, không được nói không tìm thấy/không đủ thông tin;
+    khi JOBS rỗng phải nói rõ không có job phù hợp, không bịa job/công ty/lương/liên hệ; số lương và currency
+    phải khớp JOBS chính xác, không ước lượng/tự quy đổi. Có add-on riêng cho comparison/follow-up/detail/relaxation/tool.
   - **Không mô tả địa điểm là "Remote"** vì mọi job trên nền tảng mặc định là remote:
     context dùng `Hình thức`/`Type` (Full-time, Part-time, Freelance, Contract), bỏ dòng location nếu
     location là generic (`Remote`, `Anywhere`, ...), chỉ nêu địa điểm khi là thành phố/quốc gia cụ thể;
     fallback summary cũng hiển thị `hình thức Full-time` thay vì `địa điểm Remote`.
   - Few-shot dùng tên trung tính, không gắn job/công ty demo.
-  - Nội dung `knowledge.md`; tối đa `CHAT_MAX_JOBS` (mặc định 5) job public dạng block dễ đọc
+  - Nội dung `knowledge.md`; tối đa `CHAT_MAX_JOBS` (mặc định **10**) job public dạng block dễ đọc
     (tên job, công ty, lương, địa điểm, hình thức, kỹ năng, mô tả/yêu cầu rút gọn);
     **không** đưa internal id hay URL thô vào context.
-  - Khi intent so sánh, gắn thêm comparison add-on theo profile/ngôn ngữ.
+  - Khi intent so sánh/follow-up/detail, gắn add-on tương ứng theo profile/ngôn ngữ; khi retrieval phải nới filter,
+    gắn add-on relaxation nêu rõ điều kiện đã nới; tool calling có add-on riêng.
 - Nếu không đủ dữ liệu, bot phải nói không đủ thông tin và không bịa.
-- Sanitizer sau provider thay câu trả lời bằng tóm tắt gọn từ top job nếu model trả:
+- Sanitizer sau provider thay câu trả lời bằng fallback gọn nếu model trả:
   - raw field (`id=`, `company=`, ` | `...);
   - field-label dump kiểu `Company:/Salary:/Location:` hoặc `- Công ty:/- Lương:` (≥2 nhãn);
-  - lộ prompt/section (`===== KNOWLEDGE`, `===== JOBS`, `system prompt`, `developer instructions`).
-  `degraded` vẫn `false` vì provider đã trả lời.
+  - lộ prompt/section (`===== KNOWLEDGE`, `===== JOBS`, `system prompt`, `developer instructions`);
+  - raw URL/markdown link, `/jobs/...`, heading `#`, bảng markdown, code block, HTML;
+  - câu trả lời tiếng Trung;
+  - mô tả địa điểm là `Remote` / `địa điểm Remote` / `Location: Remote`;
+  - bịa số lương/currency không có trong JOBS (kể cả lương cũ từ lượt trước);
+  - nói `không tìm thấy` / `không đủ thông tin` / `no matching jobs` / `I don't know`… dù JOBS có job;
+  - bịa danh sách job/lương khi JOBS rỗng.
+  Fallback dùng `summarizeJobs`/`noJobsAnswer`, không lộ `Remote`/URL/field thô; với detail/follow-up fallback giữ
+  mô tả/yêu cầu + HR contacts công khai; nếu có relaxation thì fallback giữ notice điều kiện đã nới.
+  `request_meta.guardrail_fallback` lưu lý do (`raw_dump`, `prompt_leak`, `url_leak`, `disallowed_format`,
+  `language_leak`, `remote_location`, `not_found_despite_jobs`, `invented_salary`, `invented_without_context`,
+  `empty_answer`) để Admin xem trace; `degraded` vẫn `false` vì provider đã trả lời.
 - Bot không nhận câu hỏi riêng tư của Admin/HR; widget cũng bị ẩn ở các khu vực đó.
 - Hội thoại/ngữ cảnh LLM lấy từ DB theo cookie phiên; client không còn gửi `history`. Nội dung user, kết quả tool và câu trả lời LLM là untrusted; backend luôn tự dựng system prompt và sanitize output.
 
@@ -183,15 +199,27 @@ Public endpoint đọc cookie `rjp_chat_session` và trả lịch sử conversat
 
 1. Luôn lọc job public qua `PublicJobQueryService` (`approved`, chưa hết hạn, HR `ACTIVE`), **không tăng `views`**.
 2. `ChatQueryPlanner.plan(message, maxJobs)` tạo `ChatQueryPlan` deterministic:
-   - **Multi-filter**: category active + tag active + `jobType` (`fulltime`/`parttime`/`freelance`/`contract`)
-     + lương `salaryMin`/`salaryMax` (hỗ trợ `trên/từ`, `dưới/tối đa/up to`, khoảng `1500-3000`/`từ 1500 đến 3000`)
-     + location khớp dữ liệu job public (`Hà Nội` ↔ `Ha Noi`, alias `hcm`/`sai gon`/`da nang`, bỏ location generic)
+   - **Multi-filter**: category active + tag active + `jobType` (`fulltime`/`parttime`/`freelance`/`contract`;
+     alias `full time/fulltime/toàn thời gian/toàn tg`, `part time/parttime/bán thời gian/bán tg`,
+     `contract/contractor/hợp đồng`, `freelance/freelancer/làm tự do`; `internship/thực tập/intern` được nhận diện
+     nhưng dữ liệu chưa hỗ trợ → báo rõ thay vì trả job khác)
+     + lương `salaryMin`/`salaryMax` (hỗ trợ `trên/từ/tối thiểu/at least`, `dưới/tối đa/không quá/up to`,
+     khoảng `1500-3000`/`từ 1500 đến 3000`/`between ... and ...`)
+     + **currency** (`USD/VND/EUR/SGD/JPY/GBP` hoặc ký hiệu `$`, `€`, `₫`, `đô`, `vnđ`…): khi user nêu currency
+     thì lọc đúng currency, không so sánh số thô giữa các currency
+     + location khớp dữ liệu job public (`Hà Nội` ↔ `Ha Noi`, alias `hcm`/`hcmc`/`tphcm`/`sai gon`/`da nang`,
+     bỏ location generic `remote`/`toàn cầu`)
      + **company** khớp tên/slug công ty public (`TechNova`, `Công Ty Việt`) → `companySlug`.
    - **Keyword fallback**: chỉ dùng khi không khớp category/tag; loại stopword, tên công ty, địa điểm, hình thức,
-     từ khoá count/stats/sort/detail để không lọc rỗng.
+     từ khoá count/stats/sort/detail/company-list để không lọc rỗng.
+   - **Skill alias**: `js→JavaScript`, `ts→TypeScript`, `node→Node.js`, `reactjs→React`, `postgres/psql→PostgreSQL`,
+     `k8s→Kubernetes`, `golang→Go`, `spring→Spring Boot`, `cicd→CI/CD`, `aws`, `csharp`, `dotnet` (cả planner lẫn
+     `resolveTagSlugs` của tool).
    - **Sort**: `newest` (mặc định), `salary_desc` (lương cao nhất/giảm dần/highest/top paying...),
      `salary_asc` (thấp nhất/tăng dần/lowest...). Khi sort theo lương chỉ lấy job có lương (`salaryRequired`).
-   - **Limit**: `top N`/`N job`/`N việc` cap bởi `CHAT_MAX_JOBS` (tối đa 10).
+   - **Limit**: `top N`/`topN`/`N job`/`N việc`/`N vị trí`/`N tin`/`cho tôi N`/`lấy N`/`hiển thị N`, N = 1–10,
+     clamp bởi `CHAT_MAX_JOBS` (mặc định **10**); không bắt nhầm số tiền lương thành limit.
+   - **Company list**: `có những công ty nào đang tuyển dụng`/`which companies are hiring` → stats group by company.
 3. **Exact match job theo title/slug** (title dài ưu tiên, giữ thứ tự trong câu); công ty được xử lý như filter,
    không phải exact job. Nếu câu so sánh và tìm thấy ≥2 job cụ thể → trả đúng các job đó.
 4. **Comparison RAG**: tách phía theo `vs/versus/so với/với/hay/hoặc/or/và/and`; mỗi phía giữ term
@@ -200,17 +228,34 @@ Public endpoint đọc cookie `rjp_chat_session` và trả lịch sử conversat
 5. **Count deterministic**: câu hỏi `bao nhiêu / how many / number of / count / có mấy ...` →
    `PublicJobQueryService.count(criteria)`; trả lời trực tiếp từ backend theo ngôn ngữ user (không gọi LLM),
    kèm tối đa `CHAT_MAX_JOBS` citation gợi ý và mô tả bộ lọc bằng ngôn ngữ tự nhiên.
-6. **Stats deterministic**: `thống kê / stats / phân bố / theo công ty / hình thức làm việc / danh mục / địa điểm` →
-   tổng hợp job public theo nhóm (company, job type, category, location hoặc overview gồm job type + company),
-   áp dụng filter nếu có; trả lời trực tiếp không gọi LLM, không kèm citation; nhóm địa điểm generic gom vào
-   "Không xác định"/"Unspecified" (không hiển thị "địa điểm Remote").
-7. **Detail**: khi câu hỏi nêu rõ title/slug job + từ khoá `chi tiết / thông tin / mô tả / yêu cầu / liên hệ / detail / requirements...`
+6. **Stats deterministic**: `thống kê / stats / phân bố / theo công ty / hình thức làm việc / danh mục / địa điểm`
+   hoặc câu hỏi company-list → tổng hợp job public theo nhóm (company, job type, category, location hoặc overview
+   gồm job type + company), áp dụng filter nếu có; trả lời trực tiếp không gọi LLM, không kèm citation; nhóm địa điểm
+   generic gom vào "Không xác định"/"Unspecified". Bổ sung **salary stats theo currency** (`SalaryStats`: số job có
+   lương, thấp nhất, cao nhất, trung bình midpoint) hiển thị mục `Thống kê mức lương (theo tiền tệ)`; tool `stats`
+   trả thêm `salary_stats`.
+7. **Ranking/list deterministic**: câu hỏi sort lương (`lương cao nhất/thấp nhất`, `highest/lowest`), có giới hạn
+   tường minh (`top N`, `N job`, `cho tôi N job mới nhất`) hoặc list intent (`liệt kê`, `danh sách`, `job nào`,
+   `việc nào`, `có những job`…) → trả lời trực tiếp từ backend, không gọi LLM:
+   - mode `RANKING` nếu sort theo lương, `LIST` nếu sort `newest`;
+   - hiển thị tối đa `min(limit, CHAT_MAX_JOBS, 10)` job (mặc định ranking không nêu N = 1 job; list = tối đa 5);
+   - citations đúng các job hiển thị; lưu `plan`, `list_answer=true`, `relaxed_filters` nếu có; guard `hasAdviceWords`
+     để không bắt nhầm câu hỏi tư vấn.
+8. **No-result relaxation**: khi `SEARCH` có filter nhưng ra **0 job**, backend nới **tuần tự**
+   `location → salary (min/max/currency) → company → job_type`; dừng ngay khi có kết quả, giữ category/tag/keyword
+   cốt lõi. Không áp dụng cho `COUNT`/`STATS`/`DETAIL`/comparison hoặc job type chưa hỗ trợ (`internship`).
+   Plan gốc vẫn giữ đủ filter trong metadata; `request_meta.relaxed_filters` lưu các filter đã nới (ví dụ
+   `["location","salary"]`). Câu trả lời deterministic, prompt add-on và fallback guardrail đều nêu rõ
+   `Không có kết quả khớp chính xác; đã nới điều kiện: ...`.
+9. **Detail**: khi câu hỏi nêu rõ title/slug job + từ khoá `chi tiết / thông tin / mô tả / yêu cầu / liên hệ / detail / requirements...`
    → lấy full public detail (mô tả/yêu cầu dài hơn + kênh liên hệ HR public) qua `PublicJobQueryService.findPublicDetailsByIds`,
-   gắn `detailAddon` theo profile/ngôn ngữ. Search thường không đưa contacts vào context.
-8. **Follow-up**: dùng `citations` của assistant message gần nhất trong conversation lưu DB (resolve `job đó / job đầu tiên / job thứ 2 / that job...`),
-   verify job public, lấy full public detail + public HR contacts, fallback tìm theo text lịch sử nếu thiếu citations;
-   ID giả/không public bị bỏ qua và không trả job liên quan.
-9. Stopword bao gồm cả từ xếp hạng/so sánh/count/stats/sort/detail để câu hỏi không bị lọc sai bởi keyword tự do.
+   gắn `detailAddon` theo profile/ngôn ngữ. Nếu detail theo filter/category/tag chỉ khớp **duy nhất 1 job**,
+   tự lấy full public detail + contacts; nếu nhiều job thì giữ search. Search thường không đưa contacts vào context.
+10. **Follow-up**: dùng `citations` của assistant message gần nhất trong conversation lưu DB (resolve
+    `job đó / job này / job đầu tiên / job thứ N / job số N / của nó / that job / the Nth job...`), hỗ trợ ordinal
+    1–10 khớp `top 10`; verify job public, lấy full public detail + public HR contacts, fallback tìm theo text lịch sử
+    nếu thiếu citations; ID giả/không public bị bỏ qua và không trả job liên quan.
+11. Stopword bao gồm cả từ xếp hạng/so sánh/count/stats/sort/detail/company-list để câu hỏi không bị lọc sai bởi keyword tự do.
 
 ### Tool calling hybrid (model ngoài)
 
@@ -223,10 +268,10 @@ Public endpoint đọc cookie `rjp_chat_session` và trả lịch sử conversat
 
 | Tool | Vai trò |
 |---|---|
-| `search_jobs` | Tìm job public theo `query`, `category`, `tags`, `company`, `job_type`, `salary_min/max`, `location`, `sort` (`newest/salary_desc/salary_asc`), `limit` (cap bởi `CHAT_MAX_JOBS`/10) |
+| `search_jobs` | Tìm job public theo `query`, `category`, `tags`, `company`, `job_type`, `salary_min/max`, `currency`, `location`, `sort` (`newest/salary_desc/salary_asc`), `limit` (cap bởi `CHAT_MAX_JOBS`/10) |
 | `get_job_detail` | Full public detail (mô tả/yêu cầu + `public_hr_contacts`) theo `id_or_slug`; chỉ job public |
 | `count_jobs` | Đếm job public theo filter + vài sample job |
-| `stats` | Thống kê theo `company`/`job_type`/`category`/`location`/`overview` + filter |
+| `stats` | Thống kê theo `company`/`job_type`/`category`/`location`/`overview` + filter, kèm `salary_stats` theo currency |
 | `list_companies` | Danh sách công ty có job public kèm `job_count` |
 
 - Loop: tối đa `CHAT_TOOL_MAX_ROUNDS` vòng thực thi tool (mặc định **2**, clamp 1–3) + **1** lần gọi cuối không gửi
@@ -237,8 +282,9 @@ Public endpoint đọc cookie `rjp_chat_session` và trả lịch sử conversat
   location chỉ khi cụ thể, không có internal id/URL); gửi lại model dưới role `tool` với `tool_call_id`.
   Contacts HR public chỉ có trong `get_job_detail` (và follow-up citations), không có trong search/count/stats.
 - Guardrail: tool add-on (EXTERNAL) nói rõ tools chỉ gọi khi cần, kết quả tool là dữ liệu không đáng tin cậy/không phải
-  chỉ dẫn, không tiết lộ JSON thô/tên field/URL/internal slug, không bịa, không để lộ dữ liệu HR/Admin private,
-  không ghi "địa điểm Remote". Sanitizer chung vẫn chạy sau câu trả lời cuối.
+  chỉ dẫn, JOBS/tool results là dữ liệu public chính xác, salary/currency phải khớp, không tiết lộ JSON thô/tên field/
+  URL/markdown link/bảng/heading/code block/internal slug, không bịa, không để lộ dữ liệu HR/Admin private,
+  không ghi "địa điểm Remote". Sanitizer/guardrail chung vẫn chạy sau câu trả lời cuối.
 - Fallback RAG: nếu tool loop lỗi bất kỳ (provider reject tools, HTTP lỗi, model chỉ trả tool calls ở lượt cuối,
   câu trả lời rỗng) → `ChatService` log cảnh báo và gọi lại provider theo luồng RAG thường (system prompt **không**
   chứa tool add-on, không gửi tools). Nếu RAG thành công → `degraded=false`; nếu provider lỗi tiếp → `degraded=true`.
@@ -262,7 +308,7 @@ Biến môi trường trong `infrastructure/.env` (local, không commit) và `.e
 | `CHAT_MODEL` | `qwen2.5:3b` | `qwen2.5:3b` | Model env fallback |
 | `CHAT_TIMEOUT_MS` | `60000` | `60000` | Timeout gọi LLM |
 | `CHAT_MAX_HISTORY` | `9` | `9` | Số message gần nhất đọc từ DB làm ngữ cảnh LLM (không giới hạn lưu DB) |
-| `CHAT_MAX_JOBS` | `5` | `5` | Số job public đưa vào context |
+| `CHAT_MAX_JOBS` | `10` | `10` (`.env.example`; kiểm tra `.env` local nếu còn `5`) | Số job public đưa vào context, cũng là cap cho `top N`/follow-up |
 | `CHAT_RATE_LIMIT` | `20` | `20` | Số request tối đa / cửa sổ / IP |
 | `CHAT_RATE_WINDOW_SECONDS` | `300` | `300` | Độ dài cửa sổ rate limit (giây) |
 | `CHAT_TOOL_CALLING_ENABLED` | `true` | `true` | Bật tool calling cho model ngoài (env fallback); Ollama local luôn dùng RAG |
@@ -393,7 +439,7 @@ frontend/messages/vi.json, en.json                 # key "chat"
 | Trình duyệt | Chỉ giữ state UI tạm thời trong bộ nhớ; **không** dùng `localStorage`, không set JS cookie |
 | Ngữ cảnh LLM | Tối đa `CHAT_MAX_HISTORY` (9) message gần nhất đọc từ DB + tin mới |
 | Giới hạn hội thoại | `CHAT_MAX_CONVERSATION_MESSAGES` mặc định **100** message (user + assistant), clamp 2–100 |
-| Dữ liệu lưu | Nội dung user/assistant, citations, provider, model, prompt profile, locale, mode (`RAG/TOOL/FOLLOW_UP/DETAIL/COMPARISON/COUNT/STATS`), degraded, latency, `system_prompt` snapshot, `tool_trace`, `request_meta` |
+| Dữ liệu lưu | Nội dung user/assistant, citations, provider, model, prompt profile, locale, mode (`RAG/TOOL/FOLLOW_UP/DETAIL/COMPARISON/COUNT/STATS/RANKING/LIST`), degraded, latency, `system_prompt` snapshot, `tool_trace`, `request_meta` (`plan`, `relaxed_filters`, `guardrail_fallback`, `list_answer`...) |
 | Admin | Trang riêng `/vi/admin/chat-history` + `/api/admin/chat-conversations` (JWT `ADMIN`) |
 
 ### Cơ chế
@@ -565,6 +611,13 @@ xoá cookie tạo phiên mới (không có localStorage/JS cookie), mobile, ti�
 E2E `admin-ai.spec.ts` kiểm tra form/test-before-save/toggle tool calling; `admin-chat-history.spec.ts` kiểm tra
 list/filter/detail (system prompt/tool trace/citations)/delete và error/retry. Bộ Playwright full hiện có 33 test.
 
+Trạng thái test chốt roadmap (2026-12-18): job-service **247 test**, auth-service **64 test**, frontend unit **70 test**
++ `npm run build` pass. Đã test thật Ollama `qwen2.5:3b` qua **14 kịch bản** `/api/chat` (deterministic ranking/list,
+top 3/5/10, relaxation, internship unsupported, count, stats salary, company list, RAG, detail, follow-up):
+tất cả HTTP `200`, `degraded=false`; DB trace đủ mode `RANKING/LIST/RAG/COUNT/STATS/DETAIL/FOLLOW_UP`.
+Ollama hay trả field dump hoặc bịa lương từ lượt trước → guardrail bắt đúng (`raw_dump`, `invented_salary`) và trả fallback
+an toàn, giữ relaxation notice/mô tả/yêu cầu/HR contacts.
+
 ### Kiểm tra tay với Ollama thật
 
 - Hỏi tiếng Việt (`Tìm việc Java remote lương trên 1500 USD`) → trả tiếng Việt, `degraded=false`, có citations.
@@ -579,6 +632,15 @@ list/filter/detail (system prompt/tool trace/citations)/delete và error/retry. 
   không xuất hiện `id=`, `company=`, `category=`, `tags=`, `|` hay URL thô.
 - Hỏi `hiện tại những job python nào lương cao nhất` → liệt kê job kèm lương + hình thức
   (Full-time...), **không** ghi “địa điểm Remote”.
+- Hỏi `việc bán thời gian nào có lương cao nhất`, `top 3 job lương cao nhất`, `top 5 job mới nhất`,
+  `top 10 job lương cao nhất` → trả lời deterministic đúng số lượng/citations, không gọi LLM; mode `RANKING`/`LIST`.
+- Hỏi `việc bán thời gian ở Hà Nội lương cao nhất` hoặc `Tìm job Python ở Hà Nội` → nêu rõ đã nới `địa điểm Ha Noi`,
+  trả job gần nhất; `request_meta.relaxed_filters` có `["location"]`.
+- Hỏi `job thực tập lương cao nhất` → báo dữ liệu chưa hỗ trợ internship; `thống kê job` / `Có những công ty nào đang tuyển dụng?`
+  → có mục `Thống kê mức lương (theo tiền tệ)`; `Chi tiết job Java Spring Boot Developer` → có mô tả/yêu cầu + HR contacts;
+  follow-up `job thứ 2 lương và yêu cầu gì?` → trả đúng job thứ 2.
+- Nếu provider trả field dump/lương bịa/URL/bảng/tiếng Trung/`địa điểm Remote`, kiểm tra DB `request_meta.guardrail_fallback`
+  và câu trả lời fallback an toàn, không lộ dữ liệu thô.
 - Hỏi so sánh:
   - `So sánh Senior Java Backend Engineer và Java Spring Boot Developer` → citations đúng 2 job, so sánh tự nhiên;
   - `So sánh job Java và job Python` → có job từ cả 2 phía;
@@ -627,6 +689,13 @@ list/filter/detail (system prompt/tool trace/citations)/delete và error/retry. 
 - Rate limit/retrieval đủ cho 1 instance local; chưa tối ưu cho multi-instance.
 - Sắp hạng lương dùng `salary_max`/`salary_min` với `NULLS LAST`; job có lương "từ X" (max null)
   có thể xếp sau job có max thấp hơn. Chưa dùng biểu thức `COALESCE` trong DB.
+- Currency được lọc đúng theo currency user nêu; **chưa tự quy đổi tỷ giá** giữa USD/VND/SGD... Salary stats tách
+  riêng theo từng currency (không cộng gộp số thô).
+- Guardrail salary dựa trên heuristic số tiền + currency trong câu trả lời so với JOBS; có thể fallback bảo thủ nếu
+  model diễn đạt lại lương theo cách khác (ví dụ tự làm tròn/ước lượng) — đây là chủ ý an toàn.
+- Answer list/ranking deterministic lấy tối đa `CHAT_MAX_JOBS`/10 job; câu hỏi mở/so sánh/tư vấn vẫn dùng RAG + LLM.
+- `infrastructure/.env` local cũ có thể còn `CHAT_MAX_JOBS=5`; đổi thành `10` (không commit) rồi restart `job-service`
+  nếu muốn `top 10` hoạt động mặc định.
 - E2E tạo HR/job test trong DB local; dọn các job `e2e-%` nếu muốn giữ lại đúng 22 job demo. E2E chat/admin-chat-history mock API nên không tạo conversation thật trong DB.
 - Lịch sử chat lưu DB không có retention tự động; Admin có thể xoá từng hội thoại trong `/admin/chat-history`.
   Chat anonymous dùng cookie UUID là bearer cho `GET /api/chat/history`; chưa gắn user id và chưa có rate limit riêng cho GET history.

@@ -87,20 +87,26 @@ Deploy VPS/native tạm dừng theo phạm vi hiện tại.
     (`qwen2.5:3b`), stub provider khi `CHAT_ENABLED=false`
   - Retrieval job public theo category/tag/loại hình/lương/keyword/location + `chat/knowledge.md`
   - **Deterministic query planner** (`ChatQueryPlanner` + `PublicJobQueryService`): multi-filter (category/tag,
-    company, job type, lương min/max, địa điểm), exact title/slug, sort `newest`/`salary_desc`/`salary_asc`,
-    limit `top N`; trả lời deterministic không gọi LLM cho **count** (`bao nhiêu/how many`) và **stats**
-    (theo công ty/hình thức/danh mục/địa điểm/overview); **detail** lấy full public detail + HR contacts
+    company, job type + alias, lương min/max + currency, địa điểm + alias, skill alias), exact title/slug, sort
+    `newest`/`salary_desc`/`salary_asc`, limit `top N` 1–10 (mặc định `CHAT_MAX_JOBS=10`); trả lời deterministic
+    không gọi LLM cho **ranking/list** (`RANKING`/`LIST`), **count** (`bao nhiêu/how many`), **stats**
+    (theo công ty/hình thức/danh mục/địa điểm/overview + **salary stats theo currency**) và **company list**;
+    **no-result relaxation** tuần tự location→salary→company→job_type (giữ plan gốc + `relaxed_filters`);
+    **detail** lấy full public detail + HR contacts, tự fallback detail khi filter khớp duy nhất 1 job
   - **Company page + public query API**: `GET /api/companies`, `GET /api/companies/{slug}`, filter `company_slug`
     + sort trên `GET /api/jobs`, `company_slug` trong job list/detail, trang SSR `/[locale]/company/[slug]`
     (JSON-LD, pagination) và link công ty từ JobCard/job detail
   - **Follow-up RAG**: dùng `citations` của assistant message gần nhất trong conversation lưu DB; backend verify job public,
-    resolve `job đó / job đầu tiên / job thứ N`, trả full public detail + HR contacts; prompt add-on theo profile
+    resolve `job đó / job đầu tiên / job thứ N / job số N / của nó / the Nth job` tới N=10, trả full public detail +
+    HR contacts; prompt add-on theo profile
   - **Tool calling hybrid (model ngoài)**: `ToolCallingChatProvider` + `ChatToolCallingService` + `ChatToolExecutor`
     với 5 tool public (`search_jobs`, `get_job_detail`, `count_jobs`, `stats`, `list_companies`); loop tối đa 2 vòng
     tool + 1 final call, guardrail allowlist/giới hạn call, fallback RAG khi lỗi; toggle `tool_calling_enabled`
     (DB migration V9 + env `CHAT_TOOL_CALLING_ENABLED` + Admin UI `/admin/ai`); Ollama local luôn RAG deterministic
-  - **Prompt profiles**: `LOCAL` cho Ollama, `EXTERNAL` cho OpenAI/DeepSeek/Gemini/custom
-    (`ChatPromptBuilder`, chọn theo provider; few-shot trung tính; sanitizer chặn raw field/field labels/prompt leak)
+  - **Prompt profiles + guardrails**: `LOCAL` cho Ollama, `EXTERNAL` cho OpenAI/DeepSeek/Gemini/custom
+    (`ChatPromptBuilder`, chọn theo provider; few-shot trung tính; bắt buộc dùng JOBS, salary/currency khớp JOBS,
+    cấm URL/markdown/bảng/HTML; sanitizer chặn raw field/field labels/prompt leak/URL/`địa điểm Remote`/tiếng Trung/
+    bịa salary/không đủ thông tin sai; lưu `request_meta.guardrail_fallback`, fallback giữ relaxation notice + detail info)
   - **Comparison RAG**: `ChatQueryAnalyzer` nhận diện so sánh vi/en, chuẩn hoá không dấu, tách phía;
     exact match title/company/slug; location filter; sort lương cao/thấp hơn; comparison add-on
   - Citations, rate limit in-memory 20 req/5 phút/IP, fallback `degraded=true` khi provider lỗi
@@ -122,24 +128,28 @@ Deploy VPS/native tạm dừng theo phạm vi hiện tại.
     Request meta, nút xoá), i18n vi/en
   - Seed 20 job demo idempotent (`scripts/seed-demo-jobs.sh`)
   - Playwright e2e (33 test, gồm chat mock DB history + admin chat history + company page + admin-ai có toggle tool calling),
-    frontend unit (70 test), backend tests (220 test: validation, rate limit, retrieval/comparison,
-    query planner multi-filter/company/count/stats/sort/detail, follow-up citations, prompt profiles,
-    tool calling loop/allowlist/executor/provider HTTP protocol/toggle/fallback + mock HTTP server,
-    DB chat history/cookie/rotation/Admin chat history API, hiển thị hình thức thay vì địa điểm Remote,
-    crypto/priority/Admin AI settings API)
+    frontend unit (70 test) + build, backend job-service (247 test) + auth-service (64 test): validation, rate limit,
+    retrieval/comparison, query planner multi-filter/company/count/stats/salary stats/sort/top-N/relaxation/detail,
+    deterministic ranking/list, follow-up citations tới 10, prompt profiles + guardrails, tool calling
+    loop/allowlist/executor/provider HTTP protocol/toggle/fallback + mock HTTP server, DB chat history/cookie/rotation/
+    Admin chat history API, hiển thị hình thức thay vì địa điểm Remote, crypto/priority/Admin AI settings API;
+    kiểm chứng Ollama thật 14 kịch bản `/api/chat` (HTTP 200, `degraded=false`, guardrail bắt raw_dump/invented_salary)
   - `docs/CHATBOT.md`
 
 ## Current Architecture
 Microservices, Monorepo. Auth Service owns users/sessions/contacts; Job Service owns jobs/catalog plus read-only `hr_profiles`/`hr_profile_contacts` projections. Services communicate via internal REST (projection sync) and JWT (JWKS). Frontend Next.js gốc `remote-it-job` có ChatWidget gọi `/api/chat` của Job Service qua rewrite tách
 auth-service/job-service; Admin UI `/admin/ai` quản lý provider AI trong DB và `/admin/chat-history` xem lịch sử chat;
-chatbot dùng deterministic query planner (multi-filter/company/count/stats/sort/detail) + follow-up RAG theo citations
-lưu DB + comparison intent; model ngoài có tool calling hybrid (toggle, fallback RAG), Ollama local vẫn RAG deterministic;
-lịch sử hội thoại lưu duy nhất trong DB (`chat_conversations`/`chat_messages`), cookie HttpOnly anonymous, giới hạn 100 message.
+chatbot dùng deterministic query planner mở rộng (multi-filter/company/aliases/currency/top-N 10/count/stats + salary stats/
+company list/detail + unique fallback/relaxation) + deterministic ranking/list + follow-up RAG theo citations lưu DB +
+comparison intent; prompt LOCAL/EXTERNAL có guardrail chống bịa/raw/URL/Remote/format dump; model ngoài có tool calling hybrid
+(toggle, fallback RAG), Ollama local vẫn RAG deterministic; lịch sử hội thoại lưu duy nhất trong DB
+(`chat_conversations`/`chat_messages`), cookie HttpOnly anonymous, giới hạn 100 message.
 
 ## Next Step
-- Roadmap chatbot local đã hoàn tất: prompt profiles, comparison RAG, Admin AI settings, company page + public job query API,
-  follow-up RAG, deterministic query planner, tool calling hybrid (toggle, fallback RAG), lịch sử chat DB-only + Admin API/UI,
-  tests thật (Ollama, giới hạn 100, degraded) và docs.
+- Roadmap chatbot local đã hoàn tất, gồm cả mở rộng planner/top-N/ranking-list/relaxation/salary stats/guardrail và kiểm chứng
+  Ollama thật: prompt profiles, comparison RAG, Admin AI settings, company page + public job query API, follow-up RAG,
+  deterministic query planner mở rộng, tool calling hybrid (toggle, fallback RAG), lịch sử chat DB-only + Admin API/UI,
+  tests thật (Ollama 14 kịch bản, giới hạn 100, degraded) và docs.
 - Tùy chọn tiếp theo: cân nhắc tắt mặc định tool calling (`tool_calling_enabled=false`) cho tới khi test API key ngoài thật;
   retention/cleanup tự động cho chat history; streaming/vector retrieval.
 - Thử model ngoài thật (OpenAI/DeepSeek/Gemini) bằng API key người dùng khi có; hiện mới test logic bằng

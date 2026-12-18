@@ -86,7 +86,7 @@ Số lượng test không ghi cố định trong docs để tránh lỗi thời;
 
 ## 6. Chưa có test
 
-- Chưa có e2e chạy xuyên 2 service (sẽ ở Bước 7).
+- E2E xuyên 2 service có script/CI riêng ở mục 11 (không chạy trong `./mvnw test`); chưa test tải/cross-service latency.
 - Chưa test Google OAuth (chưa triển khai).
 - Chưa test tải/cross-service latency.
 - Chưa test trên production config (cookie secure, stable key/JWKS).
@@ -270,32 +270,38 @@ cd services/job-service && ./mvnw test
 ```
 
 - `ChatPromptBuilderTest`: mapping provider → LOCAL/EXTERNAL, common safety rules, external guardrails,
-  comparison/follow-up/detail add-on, format public HR contacts, localized job context, bỏ địa điểm generic
-  `Remote` + giữ địa điểm cụ thể, không còn tên job/công ty demo trong few-shot.
-- `ChatQueryAnalyzerTest`: normalize tiếng Việt không dấu, intent so sánh/follow-up vi/en, ordinal, tách phía, phrase boundary.
-- `ChatServiceTest`: chọn prompt profile theo provider, comparison/follow-up/detail add-on theo intent,
-  count/stats trả lời deterministic không gọi provider (vi/en, filter labels, nhóm job type/company),
-  sanitizer raw field/bullet field-label/prompt leak, fallback dùng hình thức làm việc thay vì địa điểm Remote,
-  fallback khi provider lỗi; persist trace DB cho RAG/COUNT/TOOL/DEGRADED, follow-up từ history DB,
+  rule bắt buộc dùng JOBS/salary-currency chính xác/cấm URL-markdown, comparison/follow-up/detail/relaxation/tool add-on,
+  format public HR contacts, localized job context, bỏ địa điểm generic `Remote` + giữ địa điểm cụ thể.
+- `ChatQueryAnalyzerTest`: normalize tiếng Việt không dấu, intent so sánh/follow-up vi/en, ordinal 1–10
+  (`job thứ N`, `job số N`, `của nó`, `the Nth job`), tách phía, phrase boundary.
+- `ChatServiceTest`: chọn prompt profile theo provider, add-on theo intent, count/stats deterministic không gọi provider
+  (vi/en, filter labels, nhóm job type/company, salary stats), deterministic ranking/list/top-N + `list_answer`/mode,
+  relaxation notice + `relaxed_filters` metadata, sanitizer raw field/bullet field-label/prompt leak/URL/bảng/heading/
+  code block/tiếng Trung/`địa điểm Remote`/lương bịa/lương đúng có dấu phân cách nghìn/không đủ thông tin khi có job/
+  bịa job khi JOBS rỗng, `guardrail_fallback` reason, fallback giữ relaxation notice + detail description/requirements,
+  follow-up citations tới ordinal 5 trong service test (analyzer kiểm tra tới ordinal 10),
   không fail chat khi ghi DB lỗi, không dùng tool cho Ollama.
 - `ChatRetrievalIntegrationTest`: job public, loại pending/expired/blocked, category/salary/tag/keyword,
   sort lương cao/thấp, exact job comparison, tách phía Java/Python, location có dấu, không tăng views.
-- `ChatQueryPlannerIntegrationTest`: multi-filter (category + job type + salary range + location), salary max phrase,
-  company filter/count (gồm tên tiếng Việt có dấu, loại pending), count multi-filter/English/zero,
-  stats theo company/job type/overview/có filter, sort newest/salary desc + `salaryRequired`, limit `top N`,
-  detail intent trả full public detail + contacts còn search thường không có contacts.
+- `ChatQueryPlannerIntegrationTest`: multi-filter (category + job type + salary range + location), salary max/min/khoảng,
+  currency USD/VND/ký hiệu, job type alias + internship unsupported, skill alias (node/postgres/k8s/reactjs/ts),
+  location HCM, count multi-filter/English/zero, stats theo company/job type/overview/có filter + salary stats theo currency,
+  company list vi/en, sort newest/salary desc + `salaryRequired`, limit `top N` 1–10 + clamp + không bắt nhầm số lương,
+  relaxation từng bước location→salary→company→job_type (giữ plan gốc + core terms), detail exact/unique match trả full
+  detail + contacts còn search thường không có contacts.
 - `ChatControllerIntegrationTest`: chat lưu conversation/message DB + cookie HttpOnly/session; `GET /api/chat/history`
   trả lời từ DB và không lộ prompt/tool trace/request meta; cookie cũ `1` tạo conversation mới; follow-up dùng citations
-  lưu DB; count/stats deterministic được lưu mode COUNT/STATS + system_prompt null; rotation khi đủ giới hạn (cookie mới);
-  client cũ gửi `history` bị bỏ qua; message quá dài 422.
+  lưu DB; count/stats deterministic được lưu mode COUNT/STATS + system_prompt null; part-time ranking lưu mode RANKING +
+  `list_answer` + plan filters; rotation khi đủ giới hạn (cookie mới); client cũ gửi `history` bị bỏ qua; message quá dài 422.
 - `ChatHistorySchemaIntegrationTest`: Flyway V10 + Hibernate validate, lưu/đọc JSONB citations/tool trace/request meta,
   cascade delete conversation → messages.
 - `ChatHistoryServiceIntegrationTest`: resolve/save turn + trace metadata, resume history, public history (không metadata),
   rotate ở giới hạn 4 message, hard cap 100 (message_count 99 rotate, 98 còn nhận), chỉ đọc `maxHistory` gần nhất.
 - `AdminChatHistoryApiIntegrationTest`: 401/403, list + filter keyword/provider/model/profile/mode/degraded/has_tools/from/to,
   pagination, detail đầy đủ system prompt/tool trace/citations/request meta, xoá cascade, validation filter/pagination → 422.
-- `ChatToolExecutorIntegrationTest`: JSON schema 5 tool, search/count/stats/company/detail public, lọc company/type/sort/limit,
-  contacts HR chỉ ở `get_job_detail`, chặn tool lạ/JSON lỗi, không tăng `views`, loại job hidden.
+- `ChatToolExecutorIntegrationTest`: JSON schema 5 tool (gồm `currency`), search/count/stats/company/detail public,
+  stats có `salary_stats`, lọc company/type/sort/limit, contacts HR chỉ ở `get_job_detail`, chặn tool lạ/JSON lỗi,
+  không tăng `views`, loại job hidden.
 - `ChatToolCallingServiceTest`: loop tool → gửi assistant `tool_calls` + tool result → final answer, nhiều vòng,
   lượt cuối không gửi tools, dừng khi final chỉ có tool call, lỗi executor trả JSON lỗi và tiếp tục.
 - `OpenAiCompatibleChatProviderToolTest`: mock HTTP server kiểm tra serialize `tools`/`tool_choice`, parse `tool_calls`
@@ -309,7 +315,19 @@ cd services/job-service && ./mvnw test
 - `AdminChatSettingsApiIntegrationTest`: 401/403, GET stub/db, test connection qua mock `HttpServer`,
   PUT test-before-save, lưu key mã hoá + mask, giữ key cũ cùng provider, đổi provider thiếu key bị chặn,
   Ollama lưu không cần key, toggle tool calling, DELETE reset.
-- `ChatHistorySchemaIntegrationTest`/`ChatHistoryServiceIntegrationTest`/`AdminChatHistoryApiIntegrationTest`/
-  `ChatControllerIntegrationTest`/`ChatServiceTest` cover lịch sử chat DB-only + API/UI Admin (xem trên).
 - Test key `CHAT_SETTINGS_ENC_KEY` cho integration test được inject trong `AbstractIntegrationTest`.
-- Tổng backend job-service hiện tại: 220 tests.
+- Tổng backend job-service hiện tại: **247 tests**; auth-service: **64 tests**; frontend unit: **70 tests** + `npm run build`.
+
+### Kiểm chứng Ollama thật (chốt mở rộng planner — 2026-12-18)
+
+- Rebuild image `job-service` từ worktree hiện tại (lưu ý: phải rebuild sau khi đổi code; image cũ cho kết quả sai),
+  chạy stack với `CHAT_MAX_JOBS=10`, Ollama Windows `qwen2.5:3b`.
+- 14 kịch bản qua `POST /api/chat`: part-time ranking, `top 3`, `top 5`, `top 10`, relaxation part-time ở Hà Nội
+  (deterministic), relaxation Python ở Hà Nội (RAG), internship, count Java, stats tổng quan, company list,
+  RAG Java, detail Java Spring Boot, follow-up 2 lượt (`top 3` → `job thứ 2 lương và yêu cầu gì?`).
+- Kết quả: tất cả HTTP `200`, `degraded=false`; deterministic trả đúng job/citations (top 10 = 10 citations);
+  DB trace đủ mode `RANKING/LIST/RAG/COUNT/STATS/DETAIL/FOLLOW_UP`, `relaxed_filters=["location"]` cho câu relaxation.
+- `qwen2.5:3b` thực tế hay copy field-label format hoặc lấy lương từ lượt trước → guardrail trả fallback an toàn,
+  lưu `guardrail_fallback=raw_dump|invented_salary`; fallback giữ relaxation notice, mô tả/yêu cầu và HR contacts.
+- Đã xoá 39 conversation test do quá trình kiểm chứng tạo và dừng stack/Ollama sau khi test.
+- Giới hạn: chưa test tool calling bằng API key OpenAI/DeepSeek/Gemini thật; mới test mock HTTP server + unit/integration.

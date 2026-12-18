@@ -566,3 +566,72 @@
   provider unreachable → degraded=true vẫn lưu DB/citations.
 - Giới hạn: chưa có retention tự động (Admin xoá tay); cookie UUID là bearer cho public history; chưa gắn user id;
   `GET /api/chat/history` chưa có rate limit riêng; hội thoại cũ sau rotate không tự xoá.
+
+## D-055 — Planner mở rộng + deterministic ranking/list/top-N (Bước 2–3)
+- `ChatQueryPlanner` mở rộng:
+  - **Limit/top-N**: parse `top N`, `topN`, `N job`, `N việc`, `N vị trí`, `N tin`, `cho tôi/lấy/hiển thị N`,
+    N = 1–10, clamp bởi `CHAT_MAX_JOBS`; không bắt nhầm số tiền lương thành limit. Nâng mặc định
+    `CHAT_MAX_JOBS` từ 5 lên **10** trong `ChatProperties`, `application.properties`, `docker-compose.yml`,
+    `.env.example` (`.env` local không commit cần tự sửa nếu còn 5).
+  - **Job type alias**: `fulltime` (`full time/toàn thời gian/toàn tg`), `parttime` (`part time/bán thời gian/bán tg`),
+    `contract` (`contractor/hợp đồng`), `freelance` (`freelancer/làm tự do`); `internship/thực tập/intern` được nhận diện
+    nhưng DB chưa có enum → trả 0 job và báo chưa hỗ trợ.
+  - **Currency/salary**: `JobSearchCriteria` thêm `currency` (tương thích constructor cũ), `JobSpecifications.currency`,
+    `JobQueryService` filter theo currency; planner nhận `USD/VND/EUR/SGD/JPY/GBP` và ký hiệu `$`, `€`, `₫`, `đô`, `vnđ`;
+    hỗ trợ `tối đa/tối thiểu/khoảng/between...and`. Không tự quy đổi tỷ giá; lọc đúng currency user nêu.
+  - **Skill/location alias**: `js→javascript`, `ts→typescript`, `node→nodejs`, `reactjs/react js→react`,
+    `postgres/psql→postgresql`, `k8s→kubernetes`, `golang→go`, `spring→spring-boot`, `cicd→ci-cd`, `aws`, `csharp`,
+    `dotnet` (planner + `resolveTagSlugs` tool); location thêm `hcmc`, `tphcm`, `saigon` → `Ho Chi Minh`.
+- `ChatQueryPlan` thêm `explicitLimitRequested` (constructor tương thích); `request_meta.plan` có thêm `currency`,
+  `explicit_limit_requested`.
+- **Deterministic ranking/list**: câu hỏi sort lương, có limit tường minh hoặc list intent → `ChatService` trả lời trực tiếp
+  từ DB (không gọi LLM), mode `RANKING` (sort lương) hoặc `LIST` (newest), citations đúng job hiển thị, lưu
+  `system_prompt` + `plan` + `list_answer=true`. Ranking không nêu N trả 1 job; list trả tối đa 5; có limit trả đúng N
+  (hoặc ít hơn kèm lý do). Guard `hasAdviceWords` tránh bắt nhầm câu tư vấn.
+- Admin chat history chấp nhận mode `RANKING`/`LIST`. Provider trả lời `không tìm thấy` dù có JOBS bị thay bằng summary
+  job kèm citations; câu trả lời tự nhiên hợp lệ vẫn giữ nguyên.
+- Tests: planner/controller/service/tool integration + unit; backend job-service chốt **232 test** sau Bước 3.
+
+## D-056 — No-result relaxation, salary stats, company/detail/follow-up (Bước 4)
+- `RetrievalOutcome` thêm `RelaxedFilter` (`LOCATION/SALARY/COMPANY/JOB_TYPE`) và `SalaryStats(currency, jobCount,
+  min, max, avg)`; giữ constructor 5 tham số cũ cho tương thích.
+- **No-result relaxation**: khi `SEARCH` có filter nhưng ra 0 job, `JobRetrievalService` nới tuần tự
+  `location → salary (min/max/currency) → company → job_type`, dừng ngay khi có kết quả; giữ category/tag/keyword cốt lõi;
+  không áp dụng cho `COUNT`/`STATS`/`DETAIL`/comparison hoặc job type chưa hỗ trợ (`internship`).
+  Plan gốc vẫn giữ nguyên filter trong metadata; `request_meta.relaxed_filters` lưu filter đã nới. Câu trả lời
+  deterministic/list, prompt `relaxationAddon` và fallback guardrail đều nêu rõ điều kiện đã nới.
+- **Salary stats**: `retrieveStats` aggregate thêm `salaryStats` theo từng currency từ danh sách job public đã filter
+  (bỏ job không có lương; min = min salaryMin/max, max = max, avg = trung bình midpoint, làm tròn 0 chữ số).
+  `statsAnswer` thêm mục `Thống kê mức lương (theo tiền tệ)` (vi/en); tool `stats` trả thêm `salary_stats`.
+- **Company/detail/follow-up**:
+  - câu hỏi company-list (`có những công ty nào đang tuyển dụng`, `which companies are hiring`…) → stats group by company;
+  - detail theo filter/category/tag khớp **duy nhất 1 job** → tự lấy full public detail kèm mô tả/yêu cầu + HR contacts;
+  - follow-up mở rộng alias (`job thứ N`, `job số N`, `của nó`, `the Nth job`…) tới ordinal **10**, lấy detail citations
+    tối đa 10, khớp `top 10`.
+- Tests: `ChatQueryPlannerIntegrationTest` relaxation từng bước/giữ plan gốc, salary stats USD/VND, company list, detail
+  unique; `ChatServiceTest` notice relaxation + metadata, stats salary vi/en, follow-up 5; `ChatToolExecutorIntegrationTest`
+  `salary_stats`; backend job-service chốt **240 test** sau Bước 4.
+
+## D-057 — Prompt/guardrail hardening + kiểm chứng Ollama thật (Bước 5–6)
+- **Prompt LOCAL/EXTERNAL/tool**: bắt buộc dùng JOBS khi có job, không được phủ nhận job context/không đủ thông tin;
+  JOBS rỗng phải nói rõ không tìm thấy và không bịa; salary/currency phải khớp JOBS chính xác, không ước lượng/quy đổi;
+  cấm URL/markdown link/heading `#`/bảng/code block/HTML; tool add-on thêm JOBS/tool results là dữ liệu public chính xác,
+  salary/currency khớp và cấm format leak.
+- **Guardrail sau provider** (`ChatService.sanitizeAnswer`): ngoài raw field/field-label/prompt leak, chặn thêm:
+  `địa điểm Remote`/`Location: Remote`; số lương/currency không có trong JOBS (kể cả lương cũ từ lượt trước);
+  raw URL/markdown link/`/jobs/...`; heading/bảng/code block/HTML; tiếng Trung; câu `không tìm thấy/không đủ thông tin/
+  no matching jobs/I don't know` khi JOBS có job; bịa job/lương khi JOBS rỗng. Fallback dùng `summarizeJobs`/`noJobsAnswer`;
+  với detail/follow-up giữ mô tả/yêu cầu + HR contacts; nếu có relaxation giữ notice nới lọc. `request_meta.guardrail_fallback`
+  lưu lý do để Admin xem trace; `degraded=false` vì provider đã phản hồi.
+- **Kiểm chứng Ollama thật** (sau khi rebuild image `rjp-job` từ worktree hiện tại, `CHAT_MAX_JOBS=10`):
+  - 14 kịch bản qua `POST /api/chat` với `qwen2.5:3b`: part-time ranking, top 3/5/10, relaxation deterministic + RAG,
+    internship unsupported, count, stats salary, company list, RAG Java, detail Java, follow-up 2 lượt;
+    tất cả HTTP `200`, `degraded=false`; DB trace đủ mode `RANKING/LIST/RAG/COUNT/STATS/DETAIL/FOLLOW_UP`,
+    `relaxed_filters=["location"]` được lưu.
+  - `qwen2.5:3b` thực tế hay copy field-label dump và bịa lương từ lượt trước → guardrail bắt đúng (`raw_dump`,
+    `invented_salary`) và fallback an toàn. Test thật phát hiện fallback trước đó làm mất relaxation notice và mô tả/yêu cầu
+    của detail/follow-up → đã sửa và thêm test.
+  - Lưu ý vận hành: phải rebuild image job-service sau khi đổi code; ban đầu container dùng image cũ nên kết quả sai lệch.
+- **Test chốt**: job-service **247 test**, auth-service **64 test**, frontend unit **70 test** + `npm run build` pass;
+  Playwright suite hiện có 33 test (không đổi frontend trong các bước này). Đã dọn 39 conversation test do quá trình
+  kiểm chứng tạo ra và dừng stack/Ollama về trạng thái ban đầu.
