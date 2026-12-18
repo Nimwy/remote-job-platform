@@ -77,6 +77,9 @@ public class JobQueryService {
         if (criteria.salaryRequired()) {
             specifications.add(JobSpecifications.hasSalary());
         }
+        if (hasText(criteria.currency())) {
+            specifications.add(JobSpecifications.currency(criteria.currency().trim()));
+        }
         if (hasText(criteria.location())) {
             specifications.add(JobSpecifications.locationContains(criteria.location().trim()));
         }

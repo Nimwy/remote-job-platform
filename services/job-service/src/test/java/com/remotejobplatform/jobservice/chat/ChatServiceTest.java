@@ -247,7 +247,7 @@ class ChatServiceTest {
     void answersCountDeterministicallyWithoutCallingProvider() {
         JobSearchCriteria criteria = new JobSearchCriteria(
                 null, null, List.of("java"), "fulltime", new BigDecimal("1500"), null,
-                null, null, "technova", "salary_desc", List.of(), true);
+                null, null, "technova", "salary_desc", List.of(), true, "USD");
         ChatQueryPlan plan = new ChatQueryPlan(
                 ChatQueryPlan.Kind.COUNT, criteria, 5, ChatQueryPlan.GroupBy.OVERVIEW,
                 ChatQueryPlan.SortMode.SALARY_DESC, false, false, "TechNova", null,
@@ -260,7 +260,8 @@ class ChatServiceTest {
                 "Có bao nhiêu job Java full-time lương từ 1500 tại TechNova?", "vi"));
 
         assertThat(response.answer())
-                .contains("**7**", "công ty TechNova", "kỹ năng Java", "Full-time", "lương từ 1500")
+                .contains("**7**", "công ty TechNova", "kỹ năng Java", "Full-time",
+                        "lương từ 1500", "tiền tệ USD")
                 .contains("tin gợi ý");
         assertThat(response.citations()).hasSize(1);
         assertThat(response.degraded()).isFalse();

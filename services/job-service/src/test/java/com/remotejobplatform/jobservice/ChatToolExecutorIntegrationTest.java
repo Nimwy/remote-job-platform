@@ -43,7 +43,8 @@ class ChatToolExecutorIntegrationTest extends AbstractIntegrationTest {
         ToolSpec search = specs.getFirst();
         assertThat(search.parameters()).containsEntry("type", "object");
         assertThat(search.parameters().toString())
-                .contains("query", "company", "job_type", "salary_min", "salary_max", "location", "tags", "sort", "limit");
+                .contains("query", "company", "job_type", "salary_min", "salary_max", "location",
+                        "currency", "tags", "sort", "limit");
     }
 
     @Test

@@ -254,6 +254,7 @@ public class ChatToolExecutor {
         }
 
         String sort = normalizeSort(text(args, "sort"));
+        String currency = normalizeCurrency(text(args, "currency"));
         List<String> keywords = ChatQueryPlanner.keywordsFromText(text(args, "query"));
         JobSearchCriteria criteria = new JobSearchCriteria(
                 null,
@@ -267,7 +268,8 @@ public class ChatToolExecutor {
                 companySlug,
                 sort,
                 keywords,
-                false
+                false,
+                currency
         );
         SortMode sortMode = switch (sort) {
             case "salary_desc" -> SortMode.SALARY_DESC;
@@ -348,6 +350,9 @@ public class ChatToolExecutor {
         if (hasText(criteria.location())) {
             filters.put("location", criteria.location());
         }
+        if (hasText(criteria.currency())) {
+            filters.put("currency", criteria.currency());
+        }
         if (hasText(criteria.companySlug())) {
             filters.put("company", criteria.companySlug());
         }
@@ -385,6 +390,10 @@ public class ChatToolExecutor {
         properties.put("location", Map.of(
                 "type", "string",
                 "description", "Specific city/country, for example Ha Noi or Ho Chi Minh."));
+        properties.put("currency", Map.of(
+                "type", "string",
+                "enum", List.of("USD", "VND", "EUR", "SGD", "JPY", "GBP"),
+                "description", "Salary currency filter."));
         return properties;
     }
 
@@ -496,6 +505,17 @@ public class ChatToolExecutor {
             case "freelance" -> "freelance";
             case "contract", "hop dong" -> "contract";
             default -> raw.trim().toLowerCase(Locale.ROOT);
+        };
+    }
+
+    private String normalizeCurrency(String raw) {
+        if (!hasText(raw)) {
+            return null;
+        }
+        String upper = raw.trim().toUpperCase(Locale.ROOT);
+        return switch (upper) {
+            case "USD", "VND", "EUR", "SGD", "JPY", "GBP" -> upper;
+            default -> "__invalid__";
         };
     }
 

@@ -177,6 +177,11 @@ public final class JobSpecifications {
         };
     }
 
+    public static Specification<Job> currency(String currency) {
+        String normalized = currency == null ? "" : currency.trim().toUpperCase(Locale.ROOT);
+        return (root, query, cb) -> cb.equal(cb.upper(root.get("currency")), normalized);
+    }
+
     public static Specification<Job> timezone(String timezone) {
         return (root, query, cb) -> cb.equal(root.get("timezone"), timezone);
     }

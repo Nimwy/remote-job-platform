@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -73,9 +74,15 @@ public class ChatQueryPlanner {
             "give", "tell", "provide", "get", "want", "would", "like", "know", "see", "help",
             "overview", "summary", "summarize", "statistic", "quan"));
 
-    private static final Pattern LIMIT_PATTERN = Pattern.compile(
-            "(?:^| )(?:(?:top|first|show|find|tim|liet ke|ke ra|cho toi)\\s+)?"
-                    + "(\\d{1,2})\\s+(?:jobs?|viec(?: lam)?|vi tri|tin(?: tuyen dung)?)(?= |$)");
+    private static final Pattern TOP_LIMIT_PATTERN = Pattern.compile(
+            "(?:^| )top\\s*(\\d{1,2})(?= |$)");
+
+    private static final Pattern UNIT_LIMIT_PATTERN = Pattern.compile(
+            "(?:^| )(?:(?:first|show|find|tim|liet ke|ke ra|cho toi|lay|hien thi|toi da)\\s+)?"
+                    + "(\\d{1,2})\\s+(?:jobs?|viec(?: lam)?|vi tri|tin(?: tuyen dung)?|cong ty|companies?)(?= |$)");
+
+    private static final Pattern PREFIX_LIMIT_PATTERN = Pattern.compile(
+            "(?:^| )(?:cho toi|lay|hien thi|liet ke)\\s+(\\d{1,2})(?= |$)");
 
     private static final String WB_START = "(?<![\\p{L}])";
     private static final String WB_END = "(?![\\p{L}])";
@@ -113,9 +120,28 @@ public class ChatQueryPlanner {
     private static final Map<String, String> LOCATION_ALIASES = Map.of(
             "hanoi", "hanoi",
             "hcm", "hochiminh",
+            "hcmc", "hochiminh",
             "tphcm", "hochiminh",
             "saigon", "hochiminh",
             "danang", "danang");
+
+    private static final Map<String, String> SKILL_ALIASES = Map.ofEntries(
+            Map.entry("js", "javascript"),
+            Map.entry("ts", "typescript"),
+            Map.entry("node", "nodejs"),
+            Map.entry("reactjs", "react"),
+            Map.entry("react js", "react"),
+            Map.entry("nextjs", "nextjs"),
+            Map.entry("postgres", "postgresql"),
+            Map.entry("psql", "postgresql"),
+            Map.entry("k8s", "kubernetes"),
+            Map.entry("golang", "go"),
+            Map.entry("spring", "spring-boot"),
+            Map.entry("cicd", "ci-cd"),
+            Map.entry("amazon web services", "aws"),
+            Map.entry("c sharp", "csharp"),
+            Map.entry("dot net", "dotnet"));
+
 
     private final CategoryRepository categoryRepository;
     private final TagRepository tagRepository;
@@ -160,6 +186,7 @@ public class ChatQueryPlanner {
         Category category = detectCategory(normalized);
         List<Tag> matchedTags = detectTags(normalized);
         String location = detectLocation(normalized);
+        String currency = detectCurrency(rawLower, normalized);
         SortMode sortMode = resolveSortMode(rawLower, normalized);
 
         List<String> matchedTerms = new ArrayList<>();
@@ -207,7 +234,8 @@ public class ChatQueryPlanner {
                 company == null ? null : company.slug(),
                 sort,
                 keywords,
-                salaryRequired
+                salaryRequired,
+                currency
         );
 
         return new ChatQueryPlan(
@@ -253,6 +281,7 @@ public class ChatQueryPlanner {
         BigDecimal salaryMin = b.salaryMin() != null ? b.salaryMin() : s.salaryMin();
         BigDecimal salaryMax = b.salaryMax() != null ? b.salaryMax() : s.salaryMax();
         String location = b.location() != null ? b.location() : s.location();
+        String currency = b.currency() != null ? b.currency() : s.currency();
         boolean salaryRequired = b.salaryRequired() || s.salaryRequired();
         SortMode sortMode = base.sortMode() != SortMode.NEWEST ? base.sortMode() : parsed.sortMode();
         String sort = switch (sortMode) {
@@ -273,7 +302,8 @@ public class ChatQueryPlanner {
                 companySlug,
                 sort,
                 keywords == null ? List.of() : keywords,
-                salaryRequired
+                salaryRequired,
+                currency
         );
         return new ChatQueryPlan(
                 Kind.SEARCH,
@@ -335,6 +365,10 @@ public class ChatQueryPlanner {
             return List.of();
         }
         List<Tag> tags = tagRepository.findAllByActiveTrueOrderByNameAscIdAsc();
+        Map<String, Tag> bySlug = new LinkedHashMap<>();
+        for (Tag tag : tags) {
+            bySlug.putIfAbsent(tag.getSlug(), tag);
+        }
         List<String> result = new ArrayList<>();
         for (String value : values) {
             if (!hasText(value)) {
@@ -344,11 +378,20 @@ public class ChatQueryPlanner {
             if (key.isBlank()) {
                 continue;
             }
+            boolean matched = false;
             for (Tag tag : tags) {
                 boolean nameMatch = key.equals(ChatQueryAnalyzer.normalizeKey(tag.getName()));
                 boolean slugMatch = key.equals(ChatQueryAnalyzer.normalizeKey(tag.getSlug().replace('-', ' ')));
                 if ((nameMatch || slugMatch) && !result.contains(tag.getSlug())) {
                     result.add(tag.getSlug());
+                    matched = true;
+                }
+            }
+            if (!matched) {
+                String aliasSlug = SKILL_ALIASES.get(key);
+                Tag aliasTag = aliasSlug == null ? null : bySlug.get(aliasSlug);
+                if (aliasTag != null && !result.contains(aliasTag.getSlug())) {
+                    result.add(aliasTag.getSlug());
                 }
             }
         }
@@ -421,9 +464,23 @@ public class ChatQueryPlanner {
 
     private List<Tag> detectTags(String normalized) {
         List<Tag> tags = tagRepository.findAllByActiveTrueOrderByNameAscIdAsc();
-        return tags.stream()
-                .filter(tag -> matchesTerm(normalized, tag.getName()) || matchesTerm(normalized, tag.getSlug()))
-                .toList();
+        Map<String, Tag> bySlug = new LinkedHashMap<>();
+        LinkedHashMap<String, Tag> matched = new LinkedHashMap<>();
+        for (Tag tag : tags) {
+            bySlug.putIfAbsent(tag.getSlug(), tag);
+            if (matchesTerm(normalized, tag.getName()) || matchesTerm(normalized, tag.getSlug())) {
+                matched.putIfAbsent(tag.getSlug(), tag);
+            }
+        }
+        for (Map.Entry<String, String> alias : SKILL_ALIASES.entrySet()) {
+            if (ChatQueryAnalyzer.containsPhrase(normalized, alias.getKey())) {
+                Tag tag = bySlug.get(alias.getValue());
+                if (tag != null) {
+                    matched.putIfAbsent(tag.getSlug(), tag);
+                }
+            }
+        }
+        return new ArrayList<>(matched.values());
     }
 
     private CompanyResponse detectCompany(String normalized) {
@@ -489,24 +546,72 @@ public class ChatQueryPlanner {
     }
 
     private String detectJobType(String normalized) {
-        if (ChatQueryAnalyzer.containsPhrase(normalized, "full time")
-                || ChatQueryAnalyzer.containsPhrase(normalized, "fulltime")
-                || ChatQueryAnalyzer.containsPhrase(normalized, "toan thoi gian")) {
+        if (containsAnyPhrase(normalized, "full time", "fulltime", "toan thoi gian", "toan tg")) {
             return "fulltime";
         }
-        if (ChatQueryAnalyzer.containsPhrase(normalized, "part time")
-                || ChatQueryAnalyzer.containsPhrase(normalized, "parttime")
-                || ChatQueryAnalyzer.containsPhrase(normalized, "ban thoi gian")) {
+        if (containsAnyPhrase(normalized, "part time", "parttime", "ban thoi gian", "ban tg")) {
             return "parttime";
         }
-        if (ChatQueryAnalyzer.containsPhrase(normalized, "freelance")) {
+        if (containsAnyPhrase(normalized, "freelance", "freelancer", "lam tu do")) {
             return "freelance";
         }
-        if (ChatQueryAnalyzer.containsPhrase(normalized, "contract")
-                || ChatQueryAnalyzer.containsPhrase(normalized, "hop dong")) {
+        if (containsAnyPhrase(normalized, "contract", "contractor", "hop dong")) {
             return "contract";
         }
+        if (containsAnyPhrase(normalized, "internship", "thuc tap", "intern")) {
+            return "internship";
+        }
         return null;
+    }
+
+    private boolean containsAnyPhrase(String normalized, String... phrases) {
+        for (String phrase : phrases) {
+            if (ChatQueryAnalyzer.containsPhrase(normalized, phrase)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private String detectCurrency(String rawLower, String normalized) {
+        if (rawLower.contains("$")
+                || rawLower.contains("usd")
+                || rawLower.contains("đô la")
+                || containsRawWord(rawLower, "đô")
+                || ChatQueryAnalyzer.containsPhrase(normalized, "usd")
+                || ChatQueryAnalyzer.containsPhrase(normalized, "do la")) {
+            return "USD";
+        }
+        if (rawLower.contains("₫")
+                || rawLower.contains("vnđ")
+                || rawLower.contains("vnd")
+                || containsRawWord(rawLower, "đ")
+                || ChatQueryAnalyzer.containsPhrase(normalized, "vnd")) {
+            return "VND";
+        }
+        if (rawLower.contains("€")
+                || ChatQueryAnalyzer.containsPhrase(normalized, "eur")) {
+            return "EUR";
+        }
+        if (rawLower.contains("s$")
+                || ChatQueryAnalyzer.containsPhrase(normalized, "sgd")) {
+            return "SGD";
+        }
+        if (rawLower.contains("¥")
+                || ChatQueryAnalyzer.containsPhrase(normalized, "jpy")) {
+            return "JPY";
+        }
+        if (rawLower.contains("£")
+                || ChatQueryAnalyzer.containsPhrase(normalized, "gbp")) {
+            return "GBP";
+        }
+        return null;
+    }
+
+    private boolean containsRawWord(String text, String word) {
+        return Pattern.compile("(?<![\\p{L}])" + Pattern.quote(word) + "(?![\\p{L}])")
+                .matcher(text)
+                .find();
     }
 
     private SortMode resolveSortMode(String rawLower, String normalized) {
@@ -550,7 +655,8 @@ public class ChatQueryPlanner {
     private boolean hasSalaryFilterContext(String lower) {
         return containsAny(lower,
                 "lương", "luong", "salary", "pay", "thu nhập", "thu nhap",
-                "usd", "vnd", "eur", "sgd", "jpy", "gbp");
+                "usd", "vnd", "eur", "sgd", "jpy", "gbp",
+                "$", "€", "₫", "đô", "vnđ");
     }
 
     private SalaryRange parseSalary(String rawLower, String normalized) {
@@ -627,18 +733,29 @@ public class ChatQueryPlanner {
     }
 
     private int resolveLimit(String paddedNormalized, int cap) {
-        Matcher matcher = LIMIT_PATTERN.matcher(paddedNormalized);
-        if (matcher.find()) {
-            try {
-                int requested = Integer.parseInt(matcher.group(1));
-                if (requested > 0) {
-                    return Math.max(1, Math.min(requested, cap));
-                }
-            } catch (NumberFormatException ignored) {
-                // dùng cap mặc định
-            }
+        Integer requested = matchLimit(TOP_LIMIT_PATTERN, paddedNormalized);
+        if (requested == null) {
+            requested = matchLimit(UNIT_LIMIT_PATTERN, paddedNormalized);
+        }
+        if (requested == null) {
+            requested = matchLimit(PREFIX_LIMIT_PATTERN, paddedNormalized);
+        }
+        if (requested != null && requested > 0) {
+            return Math.max(1, Math.min(requested, cap));
         }
         return cap;
+    }
+
+    private Integer matchLimit(Pattern pattern, String text) {
+        Matcher matcher = pattern.matcher(text);
+        if (!matcher.find()) {
+            return null;
+        }
+        try {
+            return Integer.parseInt(matcher.group(1));
+        } catch (NumberFormatException ex) {
+            return null;
+        }
     }
 
     private boolean isStatsQuery(String padded) {

@@ -289,6 +289,9 @@ public class ChatService {
         if (plan.criteria() != null && hasText(plan.criteria().timezone())) {
             planMeta.put("timezone", plan.criteria().timezone());
         }
+        if (plan.criteria() != null && hasText(plan.criteria().currency())) {
+            planMeta.put("currency", plan.criteria().currency());
+        }
         meta.put("plan", planMeta);
     }
 
@@ -519,6 +522,9 @@ public class ChatService {
         }
         if (plan.locationName() != null) {
             parts.add((en ? "location " : "địa điểm ") + plan.locationName());
+        }
+        if (plan.criteria() != null && hasText(plan.criteria().currency())) {
+            parts.add((en ? "currency " : "tiền tệ ") + plan.criteria().currency());
         }
         if (plan.salaryMin() != null && plan.salaryMax() != null) {
             parts.add((en ? "salary " : "lương ")

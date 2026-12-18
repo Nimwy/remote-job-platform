@@ -14,6 +14,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import com.remotejobplatform.jobservice.chat.ChatQueryPlan;
+import com.remotejobplatform.jobservice.chat.ChatQueryPlanner;
 import com.remotejobplatform.jobservice.chat.JobRetrievalService;
 import com.remotejobplatform.jobservice.chat.JobRetrievalService.JobContext;
 import com.remotejobplatform.jobservice.chat.RetrievalOutcome;
@@ -23,6 +24,9 @@ class ChatQueryPlannerIntegrationTest extends AbstractIntegrationTest {
 
     @Autowired
     private JobRetrievalService retrievalService;
+
+    @Autowired
+    private ChatQueryPlanner queryPlanner;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -260,6 +264,151 @@ class ChatQueryPlannerIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void parsesTopNLimitsAndClampsToMaxJobs() {
+        insertJob(1001L, "backend", "limit-job-1", "Limit Job 1", "fulltime", "Remote",
+                "1000", "1500", 1, "approved");
+        insertJob(1001L, "backend", "limit-job-2", "Limit Job 2", "fulltime", "Remote",
+                "1100", "1600", 2, "approved");
+        insertJob(1001L, "backend", "limit-job-3", "Limit Job 3", "fulltime", "Remote",
+                "1200", "1700", 3, "approved");
+        insertJob(1001L, "backend", "limit-job-4", "Limit Job 4", "fulltime", "Remote",
+                "1300", "1800", 4, "approved");
+
+        assertThat(retrievalService.retrieveOutcome("top 3 job lương cao nhất", 10)
+                .plan().limit()).isEqualTo(3);
+        assertThat(retrievalService.retrieveOutcome("top5 job lương cao nhất", 10)
+                .plan().limit()).isEqualTo(5);
+        assertThat(retrievalService.retrieveOutcome("cho tôi 4 job mới nhất", 10)
+                .plan().limit()).isEqualTo(4);
+        assertThat(retrievalService.retrieveOutcome("4 việc lương thấp nhất", 10)
+                .plan().limit()).isEqualTo(4);
+        assertThat(retrievalService.retrieveOutcome("lấy 2 tin", 10)
+                .plan().limit()).isEqualTo(2);
+        assertThat(retrievalService.retrieveOutcome("top 99 job", 10)
+                .plan().limit()).isEqualTo(10);
+        assertThat(retrievalService.retrieveOutcome("top 8 job", 5)
+                .plan().limit()).isEqualTo(5);
+        assertThat(retrievalService.retrieveOutcome("job lương trên 1500 USD", 10)
+                .plan().limit()).isEqualTo(10);
+
+        RetrievalOutcome top3 = retrievalService.retrieveOutcome("top 3 job lương cao nhất", 10);
+        assertThat(top3.jobs()).extracting(JobContext::slug)
+                .containsExactly("react-developer", "limit-job-4", "limit-job-3");
+        assertThat(top3.plan().sortMode()).isEqualTo(ChatQueryPlan.SortMode.SALARY_DESC);
+    }
+
+    @Test
+    void handlesMoreJobTypeSynonymsAndInternshipUnsupported() {
+        insertJob(1001L, "backend", "synonym-fulltime", "Synonym Fulltime", "fulltime", "Remote",
+                "2000", "3000", 0, "approved");
+        insertJob(1001L, "backend", "synonym-parttime", "Synonym Parttime", "parttime", "Remote",
+                "700", "1100", 0, "approved");
+        insertJob(1001L, "backend", "synonym-freelance", "Synonym Freelance", "freelance", "Remote",
+                "1500", "2500", 0, "approved");
+        insertJob(1001L, "backend", "synonym-contract", "Synonym Contract", "contract", "Remote",
+                "900", "1400", 0, "approved");
+
+        assertThat(retrievalService.retrieveOutcome("công việc bán tg lương cao nhất", 5)
+                .plan().jobType()).isEqualTo("parttime");
+        assertThat(retrievalService.retrieveOutcome("job toàn tg lương cao nhất", 5)
+                .plan().jobType()).isEqualTo("fulltime");
+        assertThat(retrievalService.retrieveOutcome("job contractor lương cao nhất", 5)
+                .plan().jobType()).isEqualTo("contract");
+        assertThat(retrievalService.retrieveOutcome("job freelancer lương cao nhất", 5)
+                .plan().jobType()).isEqualTo("freelance");
+
+        RetrievalOutcome intern = retrievalService.retrieveOutcome("job thực tập lương cao nhất", 5);
+        assertThat(intern.plan().jobType()).isEqualTo("internship");
+        assertThat(intern.jobs()).isEmpty();
+    }
+
+    @Test
+    void detectsCurrencyAndKeepsItInCriteria() {
+        insertJobWithCurrency(1001L, "backend", "usd-high", "USD High", "fulltime", "Remote",
+                "1500", "2500", "USD", 0, "approved");
+        insertJobWithCurrency(1001L, "backend", "vnd-high", "VND High", "fulltime", "Remote",
+                "5000000", "6000000", "VND", 0, "approved");
+
+        RetrievalOutcome usd = retrievalService.retrieveOutcome("job lương trên 1500 USD", 5);
+        assertThat(usd.plan().criteria().currency()).isEqualTo("USD");
+        assertThat(usd.plan().criteria().salaryMin()).isEqualByComparingTo("1500");
+        assertThat(usd.jobs()).extracting(JobContext::slug).doesNotContain("vnd-high");
+
+        RetrievalOutcome symbol = retrievalService.retrieveOutcome("job lương trên 1500$", 5);
+        assertThat(symbol.plan().criteria().currency()).isEqualTo("USD");
+
+        RetrievalOutcome vnd = retrievalService.retrieveOutcome("job lương trên 1000000 VND", 5);
+        assertThat(vnd.plan().criteria().currency()).isEqualTo("VND");
+        assertThat(vnd.plan().criteria().salaryMin()).isEqualByComparingTo("1000000");
+        assertThat(vnd.jobs()).extracting(JobContext::slug).containsExactly("vnd-high");
+
+        RetrievalOutcome highestUsd = retrievalService.retrieveOutcome("job lương cao nhất đô", 5);
+        assertThat(highestUsd.plan().criteria().currency()).isEqualTo("USD");
+        assertThat(highestUsd.plan().sortMode()).isEqualTo(ChatQueryPlan.SortMode.SALARY_DESC);
+        assertThat(highestUsd.jobs()).extracting(JobContext::slug).doesNotContain("vnd-high");
+
+        RetrievalOutcome max = retrievalService.retrieveOutcome("job lương tối đa 1000 USD", 5);
+        assertThat(max.plan().salaryMin()).isNull();
+        assertThat(max.plan().salaryMax()).isEqualByComparingTo("1000");
+        assertThat(max.plan().criteria().currency()).isEqualTo("USD");
+
+        RetrievalOutcome min = retrievalService.retrieveOutcome("job lương tối thiểu 1500 USD", 5);
+        assertThat(min.plan().salaryMin()).isEqualByComparingTo("1500");
+        assertThat(min.plan().salaryMax()).isNull();
+
+        RetrievalOutcome range = retrievalService.retrieveOutcome(
+                "job lương khoảng 1500 đến 2500 USD", 5);
+        assertThat(range.plan().salaryMin()).isEqualByComparingTo("1500");
+        assertThat(range.plan().salaryMax()).isEqualByComparingTo("2500");
+
+        RetrievalOutcome englishRange = retrievalService.retrieveOutcome(
+                "salary between 1500 and 2500 USD", 5);
+        assertThat(englishRange.plan().salaryMin()).isEqualByComparingTo("1500");
+        assertThat(englishRange.plan().salaryMax()).isEqualByComparingTo("2500");
+    }
+
+    @Test
+    void resolvesSkillAliasesInPlannerAndToolResolver() {
+        ensureTag("Node.js", "nodejs");
+        ensureTag("PostgreSQL", "postgresql");
+        ensureTag("Kubernetes", "kubernetes");
+        ensureTag("TypeScript", "typescript");
+        insertJob(1001L, "backend", "node-job", "Node Backend", "fulltime", "Remote",
+                "2000", "3000", 0, "approved", "nodejs");
+        insertJob(1001L, "backend", "pg-job", "Postgres Backend", "fulltime", "Remote",
+                "2100", "3100", 0, "approved", "postgresql");
+        insertJob(1001L, "backend", "k8s-job", "K8s Platform", "fulltime", "Remote",
+                "2200", "3200", 0, "approved", "kubernetes");
+        insertJob(1001L, "frontend", "ts-job", "TypeScript Frontend", "fulltime", "Remote",
+                "1400", "2200", 0, "approved", "typescript");
+
+        assertThat(retrievalService.retrieveOutcome("job node lương cao nhất", 5)
+                .jobs()).extracting(JobContext::slug).contains("node-job");
+        assertThat(retrievalService.retrieveOutcome("job postgres lương cao nhất", 5)
+                .jobs()).extracting(JobContext::slug).contains("pg-job");
+        assertThat(retrievalService.retrieveOutcome("job k8s lương cao nhất", 5)
+                .jobs()).extracting(JobContext::slug).contains("k8s-job");
+        assertThat(retrievalService.retrieveOutcome("job reactjs lương cao nhất", 5)
+                .plan().tagNames()).contains("React");
+        assertThat(retrievalService.retrieveOutcome("job ts lương cao nhất", 5)
+                .jobs()).extracting(JobContext::slug).contains("ts-job");
+
+        assertThat(queryPlanner.resolveTagSlugs(List.of("k8s"))).containsExactly("kubernetes");
+        assertThat(queryPlanner.resolveTagSlugs(List.of("postgres"))).containsExactly("postgresql");
+    }
+
+    @Test
+    void resolvesHcmLocationAlias() {
+        insertJob(1001L, "backend", "hcm-backend", "HCM Backend", "fulltime", "Ho Chi Minh",
+                "1000", "2000", 0, "approved");
+
+        RetrievalOutcome outcome = retrievalService.retrieveOutcome(
+                "job ở HCM lương cao nhất", 5);
+        assertThat(outcome.plan().locationName()).isEqualTo("Ho Chi Minh");
+        assertThat(outcome.jobs()).extracting(JobContext::slug).containsExactly("hcm-backend");
+    }
+
+    @Test
     void detailIntentReturnsFullPublicDetailWithContacts() {
         RetrievalOutcome detail = retrievalService.retrieveOutcome("Chi tiết Java Developer", 5);
         assertThat(detail.kind()).isEqualTo(RetrievalOutcome.Kind.DETAIL);
@@ -291,9 +440,25 @@ class ChatQueryPlannerIntegrationTest extends AbstractIntegrationTest {
                 hrUserId, companyName, OffsetDateTime.now(ZoneOffset.UTC));
     }
 
+    private long ensureTag(String name, String slug) {
+        return jdbcTemplate.queryForObject("""
+                INSERT INTO tags (name, slug, is_active) VALUES (?, ?, true)
+                ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name, is_active = true
+                RETURNING id
+                """, Long.class, name, slug);
+    }
+
     private void insertJob(long hrUserId, String categorySlug, String slug, String title,
                            String jobType, String location, String salaryMin, String salaryMax,
                            int createdHoursAgo, String status, String... tagSlugs) {
+        insertJobWithCurrency(hrUserId, categorySlug, slug, title, jobType, location,
+                salaryMin, salaryMax, "USD", createdHoursAgo, status, tagSlugs);
+    }
+
+    private void insertJobWithCurrency(long hrUserId, String categorySlug, String slug, String title,
+                                       String jobType, String location, String salaryMin, String salaryMax,
+                                       String currency, int createdHoursAgo, String status,
+                                       String... tagSlugs) {
         Long categoryId = jdbcTemplate.queryForObject(
                 "SELECT id FROM categories WHERE slug = ?", Long.class, categorySlug);
         OffsetDateTime createdAt = OffsetDateTime.now(ZoneOffset.UTC).minusHours(createdHoursAgo);
@@ -301,12 +466,12 @@ class ChatQueryPlannerIntegrationTest extends AbstractIntegrationTest {
                 INSERT INTO jobs (hr_user_id, category_id, title, slug, job_type, location, timezone,
                                   salary_min, salary_max, currency, description, requirements, status,
                                   views, expires_at, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, 'UTC+7', ?, ?, 'USD',
+                VALUES (?, ?, ?, ?, ?, ?, 'UTC+7', ?, ?, ?,
                         'Build systems', 'Relevant experience', ?,
                         0, NULL, ?, ?)
                 RETURNING id
                 """, Long.class, hrUserId, categoryId, title, slug, jobType, location,
-                new BigDecimal(salaryMin), new BigDecimal(salaryMax), status, createdAt, createdAt);
+                new BigDecimal(salaryMin), new BigDecimal(salaryMax), currency, status, createdAt, createdAt);
         for (String tagSlug : tagSlugs) {
             Long tagId = jdbcTemplate.queryForObject(
                     "SELECT id FROM tags WHERE slug = ?", Long.class, tagSlug);

@@ -14,7 +14,7 @@ public class ChatProperties {
     private String model = "qwen2.5:3b";
     private int timeoutMs = 60000;
     private int maxHistory = 9;
-    private int maxJobs = 5;
+    private int maxJobs = 10;
     private int rateLimit = 20;
     private int rateWindowSeconds = 300;
     private boolean toolCallingEnabled = true;

@@ -320,7 +320,7 @@ class ChatControllerIntegrationTest extends AbstractIntegrationTest {
         assertThat(planMeta.get("job_type").asText()).isEqualTo("parttime");
         assertThat(planMeta.get("sort").asText()).isEqualTo("SALARY_DESC");
         assertThat(planMeta.get("salary_required").asBoolean()).isTrue();
-        assertThat(planMeta.get("limit").asInt()).isEqualTo(5);
+        assertThat(planMeta.get("limit").asInt()).isEqualTo(10);
         assertThat(String.valueOf(assistant.get("system_prompt")))
                 .contains("Junior React Developer", "Part-time");
     }
