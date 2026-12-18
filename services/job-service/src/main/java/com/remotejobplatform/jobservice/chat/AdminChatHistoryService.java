@@ -51,7 +51,7 @@ public class AdminChatHistoryService {
     private static final int SUMMARY_EXCERPT_LENGTH = 200;
     private static final Set<String> PROMPT_PROFILES = Set.of("LOCAL", "EXTERNAL");
     private static final Set<String> MODES = Set.of(
-            "RAG", "TOOL", "FOLLOW_UP", "DETAIL", "COMPARISON", "COUNT", "STATS");
+            "RAG", "TOOL", "FOLLOW_UP", "DETAIL", "COMPARISON", "COUNT", "STATS", "RANKING", "LIST");
     private static final Set<String> PROVIDERS = Set.of(
             "ollama", "openai", "deepseek", "gemini", "custom", "stub");
 

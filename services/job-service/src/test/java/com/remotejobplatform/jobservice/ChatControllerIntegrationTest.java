@@ -311,9 +311,15 @@ class ChatControllerIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.degraded").value(false))
                 .andExpect(jsonPath("$.citations.length()").value(1))
                 .andExpect(jsonPath("$.citations[0].url")
-                        .value("/jobs/junior-react-parttime-" + partTimeJobId));
+                        .value("/jobs/junior-react-parttime-" + partTimeJobId))
+                .andExpect(jsonPath("$.answer").value(org.hamcrest.Matchers.allOf(
+                        org.hamcrest.Matchers.containsString("Junior React Developer"),
+                        org.hamcrest.Matchers.containsString("hình thức Part-time"),
+                        org.hamcrest.Matchers.containsString("600 - 1000 USD"),
+                        org.hamcrest.Matchers.containsString("lương cao nhất"))));
 
         Map<String, Object> assistant = latestAssistantMessage();
+        assertThat(assistant.get("mode")).isEqualTo("RANKING");
         JsonNode requestMeta = jsonMapper.readTree(String.valueOf(assistant.get("request_meta")));
         JsonNode planMeta = requestMeta.get("plan");
         assertThat(planMeta.get("kind").asText()).isEqualTo("SEARCH");
@@ -321,6 +327,7 @@ class ChatControllerIntegrationTest extends AbstractIntegrationTest {
         assertThat(planMeta.get("sort").asText()).isEqualTo("SALARY_DESC");
         assertThat(planMeta.get("salary_required").asBoolean()).isTrue();
         assertThat(planMeta.get("limit").asInt()).isEqualTo(10);
+        assertThat(requestMeta.get("list_answer").asBoolean()).isTrue();
         assertThat(String.valueOf(assistant.get("system_prompt")))
                 .contains("Junior React Developer", "Part-time");
     }

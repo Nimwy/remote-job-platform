@@ -167,7 +167,11 @@ public class ChatQueryPlanner {
         String normalized = ChatQueryAnalyzer.normalizeKey(message);
         String padded = " " + normalized + " ";
         int cap = Math.max(1, Math.min(maxJobs <= 0 ? 5 : maxJobs, 10));
-        int limit = resolveLimit(padded, cap);
+        Integer requestedLimit = resolveRequestedLimit(padded);
+        boolean explicitLimitRequested = requestedLimit != null;
+        int limit = requestedLimit == null
+                ? cap
+                : Math.max(1, Math.min(requestedLimit, cap));
 
         Kind kind = Kind.SEARCH;
         GroupBy groupBy = GroupBy.OVERVIEW;
@@ -252,7 +256,8 @@ public class ChatQueryPlanner {
                 jobType,
                 location,
                 salaryMin,
-                salaryMax
+                salaryMax,
+                explicitLimitRequested
         );
     }
 
@@ -319,7 +324,8 @@ public class ChatQueryPlanner {
                 jobType,
                 location,
                 salaryMin,
-                salaryMax
+                salaryMax,
+                base.explicitLimitRequested()
         );
     }
 
@@ -444,7 +450,8 @@ public class ChatQueryPlanner {
                 null,
                 null,
                 null,
-                null
+                null,
+                false
         );
     }
 
@@ -732,7 +739,7 @@ public class ChatQueryPlanner {
         }
     }
 
-    private int resolveLimit(String paddedNormalized, int cap) {
+    private Integer resolveRequestedLimit(String paddedNormalized) {
         Integer requested = matchLimit(TOP_LIMIT_PATTERN, paddedNormalized);
         if (requested == null) {
             requested = matchLimit(UNIT_LIMIT_PATTERN, paddedNormalized);
@@ -740,10 +747,7 @@ public class ChatQueryPlanner {
         if (requested == null) {
             requested = matchLimit(PREFIX_LIMIT_PATTERN, paddedNormalized);
         }
-        if (requested != null && requested > 0) {
-            return Math.max(1, Math.min(requested, cap));
-        }
-        return cap;
+        return requested != null && requested > 0 ? requested : null;
     }
 
     private Integer matchLimit(Pattern pattern, String text) {

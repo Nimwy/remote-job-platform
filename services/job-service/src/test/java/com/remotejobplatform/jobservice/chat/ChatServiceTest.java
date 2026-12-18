@@ -342,6 +342,123 @@ class ChatServiceTest {
     }
 
     @Test
+    void answersSalaryRankingDeterministicallyWithoutCallingProvider() {
+        JobContext partTimeJob = new JobContext(
+                21L, "Junior React Developer", "junior-react-developer", "Acme Corp",
+                "Frontend", "parttime", "Remote", "UTC+7",
+                new BigDecimal("600"), new BigDecimal("1000"), "USD",
+                List.of("React"), "Build React UI", "1+ year React", null,
+                "/jobs/junior-react-developer-21", List.of());
+        JobSearchCriteria criteria = new JobSearchCriteria(
+                null, null, List.of(), "parttime", null, null, null, null,
+                null, "salary_desc", List.of(), true);
+        ChatQueryPlan plan = new ChatQueryPlan(
+                ChatQueryPlan.Kind.SEARCH, criteria, 10, ChatQueryPlan.GroupBy.OVERVIEW,
+                ChatQueryPlan.SortMode.SALARY_DESC, false, false, null, null,
+                List.of(), "parttime", null, null, null, false);
+        RetrievalOutcome outcome = new RetrievalOutcome(
+                RetrievalOutcome.Kind.SEARCH, List.of(partTimeJob), 1, List.of(), plan);
+        when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(outcome);
+
+        UUID conversationId = UUID.randomUUID();
+        ChatResponse response = service.chat(
+                new ChatRequest("việc bán thời gian nào có lương cao nhất", "vi"),
+                new ChatSession(conversationId, false, List.of()));
+
+        assertThat(response.answer())
+                .contains("Tin tuyển dụng có mức lương cao nhất", "hình thức Part-time")
+                .contains("Junior React Developer", "Acme Corp", "600 - 1000 USD")
+                .doesNotContain("địa điểm Remote");
+        assertThat(response.citations()).hasSize(1);
+        assertThat(response.citations().getFirst().id()).isEqualTo(21L);
+        assertThat(response.degraded()).isFalse();
+        verify(provider, never()).complete(anyString(), anyList());
+
+        ArgumentCaptor<SaveTurnRequest> captor = ArgumentCaptor.forClass(SaveTurnRequest.class);
+        verify(historyService).saveTurn(captor.capture());
+        SaveTurnRequest saved = captor.getValue();
+        assertThat(saved.metadata().mode()).isEqualTo("RANKING");
+        assertThat(saved.metadata().systemPrompt()).contains("Junior React Developer", "Part-time");
+        assertThat(saved.metadata().requestMeta()).containsEntry("list_answer", true);
+        assertThat(saved.metadata().toolTrace()).isEmpty();
+    }
+
+    @Test
+    void answersTopNListDeterministicallyAndHonorsExplicitLimit() {
+        JobContext first = new JobContext(
+                31L, "Top Python Job", "top-python-job", "First Corp", "Backend",
+                "fulltime", "Remote", "UTC+7", new BigDecimal("3000"), new BigDecimal("4000"),
+                "USD", List.of("Python"), "Desc", "Req", null, "/jobs/top-python-job-31", List.of());
+        JobContext second = new JobContext(
+                32L, "Second Python Job", "second-python-job", "Second Corp", "Backend",
+                "fulltime", "Remote", "UTC+7", new BigDecimal("2000"), new BigDecimal("3000"),
+                "USD", List.of("Python"), "Desc", "Req", null, "/jobs/second-python-job-32", List.of());
+        JobContext third = new JobContext(
+                33L, "Third Python Job", "third-python-job", "Third Corp", "Backend",
+                "fulltime", "Remote", "UTC+7", new BigDecimal("1000"), new BigDecimal("2000"),
+                "USD", List.of("Python"), "Desc", "Req", null, "/jobs/third-python-job-33", List.of());
+        JobSearchCriteria criteria = new JobSearchCriteria(
+                null, null, List.of("python"), null, null, null, null, null,
+                null, "salary_desc", List.of(), false);
+        ChatQueryPlan plan = new ChatQueryPlan(
+                ChatQueryPlan.Kind.SEARCH, criteria, 3, ChatQueryPlan.GroupBy.OVERVIEW,
+                ChatQueryPlan.SortMode.SALARY_DESC, false, false, null, null,
+                List.of("Python"), null, null, null, null, true);
+        RetrievalOutcome outcome = new RetrievalOutcome(
+                RetrievalOutcome.Kind.SEARCH, List.of(first, second, third), 3, List.of(), plan);
+        when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(outcome);
+
+        ChatResponse response = service.chat(new ChatRequest("top 3 job Python lương cao nhất", "vi"));
+
+        assertThat(response.answer())
+                .contains("Top 3 tin tuyển dụng lương cao nhất", "kỹ năng Python")
+                .contains("Top Python Job", "Second Python Job", "Third Python Job");
+        assertThat(response.citations()).hasSize(3);
+        verify(provider, never()).complete(anyString(), anyList());
+    }
+
+    @Test
+    void answersExplicitNewestListDeterministicallyInEnglish() {
+        JobContext first = new JobContext(
+                41L, "Fresh Job", "fresh-job", "Fresh Corp", "Backend",
+                "fulltime", "Remote", "UTC+7", new BigDecimal("1000"), new BigDecimal("2000"),
+                "USD", List.of(), "Desc", "Req", null, "/jobs/fresh-job-41", List.of());
+        JobContext second = new JobContext(
+                42L, "Older Job", "older-job", "Older Corp", "Backend",
+                "fulltime", "Remote", "UTC+7", new BigDecimal("900"), new BigDecimal("1800"),
+                "USD", List.of(), "Desc", "Req", null, "/jobs/older-job-42", List.of());
+        ChatQueryPlan plan = new ChatQueryPlan(
+                ChatQueryPlan.Kind.SEARCH, ChatQueryPlanner.emptyCriteria(), 5,
+                ChatQueryPlan.GroupBy.OVERVIEW, ChatQueryPlan.SortMode.NEWEST,
+                false, false, null, null, List.of(), null, null, null, null, true);
+        RetrievalOutcome outcome = new RetrievalOutcome(
+                RetrievalOutcome.Kind.SEARCH, List.of(first, second), 2, List.of(), plan);
+        when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(outcome);
+
+        ChatResponse response = service.chat(new ChatRequest("show 5 newest jobs", "en"));
+
+        assertThat(response.answer())
+                .contains("2 newest jobs", "Fresh Job", "Older Job", "Only 2 matching job(s)");
+        assertThat(response.citations()).hasSize(2);
+        verify(provider, never()).complete(anyString(), anyList());
+    }
+
+    @Test
+    void replacesProviderNotFoundAnswerWhenJobsExist() {
+        when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(searchOutcome(job()));
+        when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList()))
+                .thenReturn("Tôi chưa tìm thấy tin tuyển dụng nào phù hợp với yêu cầu của bạn.");
+
+        ChatResponse response = service.chat(new ChatRequest("Tìm job Java", "vi"));
+
+        assertThat(response.answer())
+                .doesNotContain("chưa tìm thấy")
+                .contains("Test Job", "Test Corp", "1000 - 2000 USD");
+        assertThat(response.citations()).hasSize(1);
+        assertThat(response.degraded()).isFalse();
+    }
+
+    @Test
     void usesDetailAddonAndPublicContactsForExplicitJobDetail() {
         JobContext detailJob = new JobContext(
                 7L, "Test Job", "test-job", "Test Corp", "Backend", "fulltime",

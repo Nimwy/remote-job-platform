@@ -23,7 +23,8 @@ public record ChatQueryPlan(
         String jobType,
         String locationName,
         BigDecimal salaryMin,
-        BigDecimal salaryMax
+        BigDecimal salaryMax,
+        boolean explicitLimitRequested
 ) {
 
     public enum Kind {
@@ -48,5 +49,23 @@ public record ChatQueryPlan(
 
     public ChatQueryPlan {
         tagNames = tagNames == null ? List.of() : List.copyOf(tagNames);
+    }
+
+    public ChatQueryPlan(Kind kind,
+                         JobSearchCriteria criteria,
+                         int limit,
+                         GroupBy groupBy,
+                         SortMode sortMode,
+                         boolean detailRequested,
+                         boolean comparison,
+                         String companyName,
+                         String categoryName,
+                         List<String> tagNames,
+                         String jobType,
+                         String locationName,
+                         BigDecimal salaryMin,
+                         BigDecimal salaryMax) {
+        this(kind, criteria, limit, groupBy, sortMode, detailRequested, comparison,
+                companyName, categoryName, tagNames, jobType, locationName, salaryMin, salaryMax, false);
     }
 }

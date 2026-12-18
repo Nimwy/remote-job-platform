@@ -21,6 +21,7 @@ import com.remotejobplatform.jobservice.chat.ChatPromptBuilder.PromptProfile;
 import com.remotejobplatform.jobservice.chat.ChatProvider.ChatProviderException;
 import com.remotejobplatform.jobservice.chat.ChatProvider.Message;
 import com.remotejobplatform.jobservice.chat.ChatQueryPlan.GroupBy;
+import com.remotejobplatform.jobservice.chat.ChatQueryPlan.SortMode;
 import com.remotejobplatform.jobservice.chat.ChatSettingsService.ResolvedChatSettings;
 import com.remotejobplatform.jobservice.chat.ChatToolCallingService.ToolChatResult;
 import com.remotejobplatform.jobservice.chat.ChatToolCallingService.ToolTraceEntry;
@@ -120,6 +121,26 @@ public class ChatService {
                 putPlanMeta(meta, outcome.plan());
                 return persistAndRespond(activeSession, request, language, answer, List.of(),
                         "STATS", false, null, traceProvider, traceModel, traceProfile,
+                        List.of(), meta, startedNanos);
+            }
+            if (outcome != null
+                    && outcome.kind() == RetrievalOutcome.Kind.SEARCH
+                    && isDeterministicListRequest(request.message(), outcome.plan(), comparison, followUp)) {
+                int target = displayTargetCount(outcome.plan());
+                List<JobContext> displayed = outcome.jobs().stream().limit(target).toList();
+                String answer = listAnswer(language, outcome.plan(), displayed, target);
+                String mode = outcome.plan().sortMode() == SortMode.NEWEST ? "LIST" : "RANKING";
+                String systemPrompt = promptBuilder.build(
+                        profile,
+                        language,
+                        knowledgeService.knowledge(),
+                        displayed,
+                        null);
+                Map<String, Object> meta = deterministicMeta(storedHistoryCount);
+                putPlanMeta(meta, outcome.plan());
+                meta.put("list_answer", true);
+                return persistAndRespond(activeSession, request, language, answer, toCitations(displayed),
+                        mode, false, systemPrompt, traceProvider, traceModel, traceProfile,
                         List.of(), meta, startedNanos);
             }
         }
@@ -257,6 +278,7 @@ public class ChatService {
         planMeta.put("sort", plan.sortMode().name());
         planMeta.put("limit", plan.limit());
         planMeta.put("salary_required", plan.criteria() != null && plan.criteria().salaryRequired());
+        planMeta.put("explicit_limit_requested", plan.explicitLimitRequested());
         if (plan.groupBy() != null) {
             planMeta.put("group_by", plan.groupBy().name());
         }
@@ -340,6 +362,140 @@ public class ChatService {
             }
         }
         return new ChatResponse(answer, citations, degraded, conversationId);
+    }
+
+    private boolean isDeterministicListRequest(String message,
+                                               ChatQueryPlan plan,
+                                               boolean comparison,
+                                               boolean followUp) {
+        if (comparison || followUp || plan == null || plan.detailRequested()) {
+            return false;
+        }
+        String normalized = ChatQueryAnalyzer.normalizeKey(message);
+        String padded = " " + normalized + " ";
+        if (hasAdviceWords(padded)) {
+            return false;
+        }
+        if (plan.sortMode() != SortMode.NEWEST || plan.explicitLimitRequested()) {
+            return true;
+        }
+        return hasListIntent(padded);
+    }
+
+    private boolean hasAdviceWords(String padded) {
+        return containsAnyPhrase(padded,
+                " tu van ", " hoc ", " cach ", " lam sao ", " nhu the nao ", " the nao ",
+                " tai sao ", " vi sao ", " kinh nghiem ", " lo trinh ", " chuan bi ",
+                " phong van ", " cv ", " resume ", " huong dan ", " quy trinh ",
+                " dieu kien ", " yeu cau ", " bao gio ");
+    }
+
+    private boolean hasListIntent(String padded) {
+        return containsAnyPhrase(padded,
+                " liet ke ", " danh sach ", " list ", " show ", " hien thi ",
+                " job nao ", " viec nao ", " cong viec nao ", " vi tri nao ", " tin nao ",
+                " co job nao ", " co viec nao ", " co nhung job ", " co nhung viec ",
+                " nhung job ", " nhung viec ", " cac job ", " cac viec ", " jobs ",
+                " vacancies ", " tim kiem job ", " tim kiem viec ");
+    }
+
+    private boolean containsAnyPhrase(String padded, String... phrases) {
+        for (String phrase : phrases) {
+            if (padded.contains(phrase)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private int displayTargetCount(ChatQueryPlan plan) {
+        int max = Math.max(1, Math.min(plan.limit(), Math.max(1, Math.min(properties.getMaxJobs(), 10))));
+        if (plan.explicitLimitRequested()) {
+            return max;
+        }
+        if (plan.sortMode() != SortMode.NEWEST) {
+            return 1;
+        }
+        return Math.min(max, 5);
+    }
+
+    private String listAnswer(String language,
+                              ChatQueryPlan plan,
+                              List<JobContext> displayed,
+                              int target) {
+        boolean en = "en".equals(language);
+        List<String> filters = filterLabels(plan, language);
+        String filterSuffix = filters.isEmpty()
+                ? ""
+                : " (" + String.join(", ", filters) + ").";
+        if (displayed.isEmpty()) {
+            if ("internship".equalsIgnoreCase(plan.jobType())) {
+                return en
+                        ? "Internship jobs are not supported in the current data. You can try full-time, part-time, freelance or contract roles."
+                        : "Hiện dữ liệu chưa hỗ trợ loại hình thực tập/internship. Bạn có thể thử full-time, part-time, freelance hoặc contract.";
+            }
+            if (filters.isEmpty()) {
+                return en
+                        ? "I could not find any public job matching your question."
+                        : "Tôi chưa tìm thấy tin tuyển dụng công khai nào phù hợp với câu hỏi của bạn.";
+            }
+            return (en
+                    ? "I could not find any public job matching these filters"
+                    : "Hiện không có tin tuyển dụng công khai nào phù hợp với bộ lọc")
+                    + filterSuffix;
+        }
+
+        StringBuilder builder = new StringBuilder();
+        if (en) {
+            if (plan.sortMode() == SortMode.SALARY_DESC) {
+                builder.append(plan.explicitLimitRequested()
+                        ? "Top " + displayed.size() + " highest-paying jobs"
+                        : "Highest-paying job");
+            } else if (plan.sortMode() == SortMode.SALARY_ASC) {
+                builder.append(plan.explicitLimitRequested()
+                        ? "Top " + displayed.size() + " lowest-paying jobs"
+                        : "Lowest-paying job");
+            } else if (plan.explicitLimitRequested()) {
+                builder.append(displayed.size() + " newest jobs");
+            } else {
+                builder.append("Matching jobs");
+            }
+        } else {
+            if (plan.sortMode() == SortMode.SALARY_DESC) {
+                builder.append(plan.explicitLimitRequested()
+                        ? "Top " + displayed.size() + " tin tuyển dụng lương cao nhất"
+                        : "Tin tuyển dụng có mức lương cao nhất");
+            } else if (plan.sortMode() == SortMode.SALARY_ASC) {
+                builder.append(plan.explicitLimitRequested()
+                        ? "Top " + displayed.size() + " tin tuyển dụng lương thấp nhất"
+                        : "Tin tuyển dụng có mức lương thấp nhất");
+            } else if (plan.explicitLimitRequested()) {
+                builder.append(displayed.size() + " tin tuyển dụng mới nhất");
+            } else {
+                builder.append("Danh sách tin tuyển dụng phù hợp");
+            }
+        }
+        if (!filters.isEmpty()) {
+            builder.append(" (").append(String.join(", ", filters)).append(')');
+        }
+        builder.append(":\n");
+        for (JobContext job : displayed) {
+            builder.append(describeListJob(language, job)).append('\n');
+        }
+        if (displayed.size() < target) {
+            builder.append(en
+                    ? "Only " + displayed.size() + " matching job(s) are available."
+                    : "Chỉ có " + displayed.size() + " tin phù hợp trong dữ liệu hiện có.");
+        }
+        return builder.toString().trim();
+    }
+
+    private String describeListJob(String language, JobContext job) {
+        String line = describeJob(language, job);
+        if (job.tags() != null && !job.tags().isEmpty()) {
+            line += ("en".equals(language) ? ", skills " : ", kỹ năng ") + String.join(", ", job.tags());
+        }
+        return line;
     }
 
     private List<JobContext> mergeToolJobs(List<JobContext> ragJobs, ToolChatResult toolResult) {
@@ -631,7 +787,27 @@ public class ChatService {
             log.warn("Chat provider returned raw job-context or prompt-leak format; using concise fallback");
             return jobs.isEmpty() ? noJobsAnswer(language) : summarizeJobs(language, jobs);
         }
+        if (!jobs.isEmpty() && looksLikeNotFoundAnswer(answer)) {
+            log.warn("Chat provider denied existing job context; using concise fallback");
+            return summarizeJobs(language, jobs);
+        }
         return answer;
+    }
+
+    private boolean looksLikeNotFoundAnswer(String answer) {
+        String lower = answer.toLowerCase(Locale.ROOT);
+        return lower.contains("không tìm thấy")
+                || lower.contains("chưa tìm thấy")
+                || lower.contains("không có tin")
+                || lower.contains("không có job")
+                || lower.contains("no matching")
+                || lower.contains("no public job")
+                || lower.contains("no jobs found")
+                || lower.contains("could not find")
+                || lower.contains("couldn't find")
+                || lower.contains("did not find")
+                || lower.contains("unable to find")
+                || lower.contains("not found");
     }
 
     private boolean looksLikeRawDump(String answer) {
