@@ -40,6 +40,8 @@ class ChatToolCallingApiIntegrationTest extends AbstractIntegrationTest {
         data.clean();
         data.seed();
         jdbcTemplate.update("DELETE FROM chat_settings");
+        jdbcTemplate.update("DELETE FROM chat_messages");
+        jdbcTemplate.update("DELETE FROM chat_conversations");
         javaJobId = jdbcTemplate.queryForObject(
                 "SELECT id FROM jobs WHERE slug = 'java-developer'", Long.class);
         requestBodies.clear();
@@ -84,6 +86,8 @@ class ChatToolCallingApiIntegrationTest extends AbstractIntegrationTest {
             server.stop(0);
         }
         jdbcTemplate.update("DELETE FROM chat_settings");
+        jdbcTemplate.update("DELETE FROM chat_messages");
+        jdbcTemplate.update("DELETE FROM chat_conversations");
     }
 
     @Test

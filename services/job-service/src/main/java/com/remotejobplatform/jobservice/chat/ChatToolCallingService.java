@@ -50,7 +50,9 @@ public class ChatToolCallingService {
         }
         List<ToolSpec> tools = toolExecutor.specs();
         List<JobContext> collectedJobs = new ArrayList<>();
+        List<ToolTraceEntry> toolTrace = new ArrayList<>();
         boolean jobToolCalled = false;
+        boolean toolUsed = false;
         int totalCalls = 0;
 
         for (int round = 0; round <= maxRounds; round++) {
@@ -64,6 +66,7 @@ public class ChatToolCallingService {
             }
             List<ToolCall> calls = turn.toolCalls();
             if (allowTools && !calls.isEmpty()) {
+                toolUsed = true;
                 List<ToolCall> limited = calls.stream().limit(MAX_TOOL_CALLS_PER_ROUND).toList();
                 messages.add(ToolMessage.assistantToolCalls(turn.content(), limited));
                 for (ToolCall call : limited) {
@@ -87,6 +90,11 @@ public class ChatToolCallingService {
                     if (execution.jobs() != null) {
                         collectedJobs.addAll(execution.jobs());
                     }
+                    toolTrace.add(new ToolTraceEntry(
+                            call.id(),
+                            call.name(),
+                            truncate(call.arguments(), 2000),
+                            truncate(execution.contentJson(), 8000)));
                     messages.add(ToolMessage.toolResult(
                             call.id(), call.name(), execution.contentJson()));
                 }
@@ -94,7 +102,8 @@ public class ChatToolCallingService {
             }
             if (turn.content() != null && !turn.content().isBlank()) {
                 return new ToolChatResult(
-                        turn.content().trim(), List.copyOf(collectedJobs), jobToolCalled);
+                        turn.content().trim(), List.copyOf(collectedJobs), jobToolCalled,
+                        toolUsed, List.copyOf(toolTrace));
             }
             if (!calls.isEmpty()) {
                 throw new ChatProviderException("Tool loop kết thúc mà không có câu trả lời cuối");
@@ -104,13 +113,35 @@ public class ChatToolCallingService {
         throw new ChatProviderException("Tool loop vượt quá số vòng cho phép");
     }
 
+    private static String truncate(String value, int max) {
+        if (value == null) {
+            return "";
+        }
+        return value.length() <= max ? value : value.substring(0, max) + "...";
+    }
+
+    public record ToolTraceEntry(
+            String id,
+            String name,
+            String arguments,
+            String result
+    ) {
+    }
+
     public record ToolChatResult(
             String answer,
             List<JobContext> jobs,
-            boolean jobToolCalled
+            boolean jobToolCalled,
+            boolean toolUsed,
+            List<ToolTraceEntry> toolTrace
     ) {
         public ToolChatResult {
             jobs = jobs == null ? List.of() : List.copyOf(jobs);
+            toolTrace = toolTrace == null ? List.of() : List.copyOf(toolTrace);
+        }
+
+        public ToolChatResult(String answer, List<JobContext> jobs, boolean jobToolCalled) {
+            this(answer, jobs, jobToolCalled, jobToolCalled, List.of());
         }
     }
 }

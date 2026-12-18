@@ -19,6 +19,7 @@ public class ChatProperties {
     private int rateWindowSeconds = 300;
     private boolean toolCallingEnabled = true;
     private int toolMaxRounds = 2;
+    private int maxConversationMessages = 100;
 
     public boolean isEnabled() {
         return enabled;
@@ -114,5 +115,13 @@ public class ChatProperties {
 
     public void setToolMaxRounds(int toolMaxRounds) {
         this.toolMaxRounds = toolMaxRounds;
+    }
+
+    public int getMaxConversationMessages() {
+        return maxConversationMessages;
+    }
+
+    public void setMaxConversationMessages(int maxConversationMessages) {
+        this.maxConversationMessages = maxConversationMessages;
     }
 }

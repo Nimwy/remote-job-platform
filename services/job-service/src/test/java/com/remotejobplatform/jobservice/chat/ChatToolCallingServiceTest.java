@@ -63,6 +63,11 @@ class ChatToolCallingServiceTest {
         assertThat(result.answer()).isEqualTo("Có job phù hợp");
         assertThat(result.jobs()).extracting(JobContext::id).containsExactly(7L);
         assertThat(result.jobToolCalled()).isTrue();
+        assertThat(result.toolUsed()).isTrue();
+        assertThat(result.toolTrace()).hasSize(1);
+        assertThat(result.toolTrace().getFirst().name()).isEqualTo("search_jobs");
+        assertThat(result.toolTrace().getFirst().arguments()).isEqualTo("{\"query\":\"Java\"}");
+        assertThat(result.toolTrace().getFirst().result()).isEqualTo("{\"total\":1}");
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<ToolMessage>> messagesCaptor = ArgumentCaptor.forClass(List.class);

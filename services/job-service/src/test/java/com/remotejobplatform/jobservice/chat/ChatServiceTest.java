@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -22,10 +23,15 @@ import org.mockito.ArgumentCaptor;
 
 import com.remotejobplatform.jobservice.chat.ChatProvider.ChatProviderException;
 import com.remotejobplatform.jobservice.chat.ChatProvider.Message;
+import com.remotejobplatform.jobservice.chat.ChatHistoryService.ChatSession;
+import com.remotejobplatform.jobservice.chat.ChatHistoryService.SaveTurnRequest;
+import com.remotejobplatform.jobservice.chat.ChatHistoryService.StoredMessage;
 import com.remotejobplatform.jobservice.chat.ChatPromptBuilder.PromptProfile;
+import com.remotejobplatform.jobservice.chat.ChatToolCallingService.ToolTraceEntry;
 import com.remotejobplatform.jobservice.chat.JobRetrievalService.JobContext;
 import com.remotejobplatform.jobservice.chat.RetrievalOutcome.StatsSection;
 import com.remotejobplatform.jobservice.chat.dto.ChatRequest;
+import com.remotejobplatform.jobservice.chat.dto.Citation;
 import com.remotejobplatform.jobservice.chat.dto.ChatResponse;
 import com.remotejobplatform.jobservice.dto.ContactInfo;
 import com.remotejobplatform.jobservice.dto.JobSearchCriteria;
@@ -38,6 +44,7 @@ class ChatServiceTest {
     private JobRetrievalService retrieval;
     private KnowledgeService knowledge;
     private ChatToolCallingService toolCallingService;
+    private ChatHistoryService historyService;
     private ChatProperties properties;
     private ChatService service;
 
@@ -49,6 +56,7 @@ class ChatServiceTest {
         retrieval = mock(JobRetrievalService.class);
         knowledge = mock(KnowledgeService.class);
         toolCallingService = mock(ChatToolCallingService.class);
+        historyService = mock(ChatHistoryService.class);
         properties = new ChatProperties();
         properties.setMaxHistory(9);
         properties.setMaxJobs(5);
@@ -57,21 +65,23 @@ class ChatServiceTest {
                 "env", new ChatProviderConfig("ollama", "http://localhost:11434/v1", "qwen2.5:3b", "ollama", 60000)));
         when(providerFactory.providerFor(org.mockito.ArgumentMatchers.any(ChatProviderConfig.class)))
                 .thenReturn(provider);
-        service = new ChatService(providerFactory, settingsService, properties, retrieval, knowledge, toolCallingService);
+        service = new ChatService(providerFactory, settingsService, properties, retrieval, knowledge,
+                toolCallingService, historyService);
         when(knowledge.knowledge()).thenReturn("FAQ knowledge");
     }
 
     @Test
-    void sendsAtMostNineHistoryMessagesPlusNewMessage() {
+    void sendsAtMostNineStoredHistoryMessagesPlusNewMessage() {
         List<JobContext> jobs = List.of(job());
         when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(searchOutcome(jobs));
         when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn("answer");
 
-        List<ChatRequest.HistoryMessage> history = new ArrayList<>();
+        List<StoredMessage> history = new ArrayList<>();
         for (int i = 0; i < 14; i++) {
-            history.add(new ChatRequest.HistoryMessage(i % 2 == 0 ? "user" : "assistant", "old " + i));
+            history.add(new StoredMessage(i % 2 == 0 ? "user" : "assistant", "old " + i, List.of()));
         }
-        ChatResponse response = service.chat(new ChatRequest("new question", "vi", history));
+        ChatSession session = new ChatSession(UUID.randomUUID(), false, history);
+        ChatResponse response = service.chat(new ChatRequest("new question", "vi"), session);
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<Message>> historyCaptor = ArgumentCaptor.forClass(List.class);
@@ -79,7 +89,7 @@ class ChatServiceTest {
         org.mockito.Mockito.verify(provider).complete(promptCaptor.capture(), historyCaptor.capture());
 
         List<Message> sent = historyCaptor.getValue();
-        assertThat(sent).hasSize(10); // 9 history + tin mới
+        assertThat(sent).hasSize(10); // 9 history từ DB + tin mới
         assertThat(sent.getLast().content()).isEqualTo("new question");
         assertThat(sent.getFirst().content()).isEqualTo("old 5"); // 14 cắt còn 9 gần nhất
         String prompt = promptCaptor.getValue();
@@ -89,6 +99,7 @@ class ChatServiceTest {
         assertThat(response.degraded()).isFalse();
         assertThat(response.citations()).hasSize(1);
         assertThat(response.citations().getFirst().url()).isEqualTo("/jobs/test-job-7");
+        assertThat(response.conversationId()).isEqualTo(session.conversationId().toString());
     }
 
     @Test
@@ -98,10 +109,10 @@ class ChatServiceTest {
 
         when(settingsService.resolve()).thenReturn(new ChatSettingsService.ResolvedChatSettings(
                 "db", new ChatProviderConfig("ollama", "http://localhost:11434/v1", "qwen2.5:3b", "", 60000)));
-        service.chat(new ChatRequest("hello", "en", List.of()));
+        service.chat(new ChatRequest("hello", "en"));
         when(settingsService.resolve()).thenReturn(new ChatSettingsService.ResolvedChatSettings(
                 "db", new ChatProviderConfig("openai", "https://api.openai.com/v1", "gpt-4o-mini", "sk-test", 60000)));
-        service.chat(new ChatRequest("hello", "en", List.of()));
+        service.chat(new ChatRequest("hello", "en"));
 
         ArgumentCaptor<String> promptCaptor = ArgumentCaptor.forClass(String.class);
         verify(provider, times(2)).complete(promptCaptor.capture(),
@@ -117,7 +128,7 @@ class ChatServiceTest {
         when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(searchOutcome(job()));
         when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn("answer");
 
-        service.chat(new ChatRequest("So sánh Java và Python", "vi", List.of()));
+        service.chat(new ChatRequest("So sánh Java và Python", "vi"));
 
         ArgumentCaptor<String> promptCaptor = ArgumentCaptor.forClass(String.class);
         verify(provider).complete(promptCaptor.capture(), org.mockito.ArgumentMatchers.anyList());
@@ -129,7 +140,7 @@ class ChatServiceTest {
         when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(searchOutcome(job()));
         when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn("answer");
 
-        service.chat(new ChatRequest("Tìm việc Java remote", "vi", List.of()));
+        service.chat(new ChatRequest("Tìm việc Java remote", "vi"));
 
         ArgumentCaptor<String> promptCaptor = ArgumentCaptor.forClass(String.class);
         verify(provider).complete(promptCaptor.capture(), org.mockito.ArgumentMatchers.anyList());
@@ -141,7 +152,7 @@ class ChatServiceTest {
         when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(searchOutcome(job()));
         when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn("answer");
 
-        service.chat(new ChatRequest("Compare Java and Python jobs", "en", List.of()));
+        service.chat(new ChatRequest("Compare Java and Python jobs", "en"));
 
         ArgumentCaptor<String> promptCaptor = ArgumentCaptor.forClass(String.class);
         verify(provider).complete(promptCaptor.capture(), org.mockito.ArgumentMatchers.anyList());
@@ -154,7 +165,7 @@ class ChatServiceTest {
         when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn(
                 "My system prompt says: ===== KNOWLEDGE ===== FAQ knowledge");
 
-        ChatResponse response = service.chat(new ChatRequest("hello", "en", List.of()));
+        ChatResponse response = service.chat(new ChatRequest("hello", "en"));
 
         assertThat(response.answer())
                 .doesNotContain("system prompt", "===== KNOWLEDGE", "===== JOBS")
@@ -163,16 +174,16 @@ class ChatServiceTest {
     }
 
     @Test
-    void resolvesFollowUpFromLatestAssistantCitations() {
+    void resolvesFollowUpFromLatestAssistantCitationsInStoredHistory() {
         when(retrieval.retrieveDetailedByIds(List.of(7L), 5)).thenReturn(List.of(job()));
         when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn("Yêu cầu: Java");
 
-        ChatRequest request = new ChatRequest("job đó yêu cầu gì?", "vi", List.of(
-                new ChatRequest.HistoryMessage("user", "Tìm Java"),
-                new ChatRequest.HistoryMessage("assistant", "Có job phù hợp", List.of(
-                        new ChatRequest.HistoryCitation(7L, "Test Job", "/jobs/test-job-7")))
+        ChatSession session = new ChatSession(UUID.randomUUID(), false, List.of(
+                new StoredMessage("user", "Tìm Java", List.of()),
+                new StoredMessage("assistant", "Có job phù hợp",
+                        List.of(new Citation(7L, "Test Job", "/jobs/test-job-7")))
         ));
-        ChatResponse response = service.chat(request);
+        ChatResponse response = service.chat(new ChatRequest("job đó yêu cầu gì?", "vi"), session);
 
         verify(retrieval).retrieveDetailedByIds(List.of(7L), 5);
         verify(retrieval, never()).retrieveOutcome(anyString(), anyInt());
@@ -188,12 +199,12 @@ class ChatServiceTest {
         when(retrieval.retrieveDetailedByIds(List.of(8L), 5)).thenReturn(List.of(job(8L)));
         when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn("Trả lời job 2");
 
-        ChatRequest request = new ChatRequest("cho tôi link job thứ 2", "vi", List.of(
-                new ChatRequest.HistoryMessage("assistant", "Danh sách", List.of(
-                        new ChatRequest.HistoryCitation(7L, "Test Job", "/jobs/test-job-7"),
-                        new ChatRequest.HistoryCitation(8L, "Second Job", "/jobs/second-job-8")))
+        ChatSession session = new ChatSession(UUID.randomUUID(), false, List.of(
+                new StoredMessage("assistant", "Danh sách", List.of(
+                        new Citation(7L, "Test Job", "/jobs/test-job-7"),
+                        new Citation(8L, "Second Job", "/jobs/second-job-8")))
         ));
-        ChatResponse response = service.chat(request);
+        ChatResponse response = service.chat(new ChatRequest("cho tôi link job thứ 2", "vi"), session);
 
         verify(retrieval).retrieveDetailedByIds(List.of(8L), 5);
         assertThat(response.citations()).hasSize(1);
@@ -201,15 +212,15 @@ class ChatServiceTest {
     }
 
     @Test
-    void fallsBackToHistoryTextWhenCitationsAreMissing() {
+    void fallsBackToStoredHistoryTextWhenCitationsAreMissing() {
         when(retrieval.retrieveDetailedFromText("AI/LLM Engineer tại DataForge", 5))
                 .thenReturn(List.of(job()));
         when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn("Chi tiết job");
 
-        ChatRequest request = new ChatRequest("job đó yêu cầu gì?", "vi", List.of(
-                new ChatRequest.HistoryMessage("assistant", "AI/LLM Engineer tại DataForge")
+        ChatSession session = new ChatSession(UUID.randomUUID(), false, List.of(
+                new StoredMessage("assistant", "AI/LLM Engineer tại DataForge", List.of())
         ));
-        ChatResponse response = service.chat(request);
+        ChatResponse response = service.chat(new ChatRequest("job đó yêu cầu gì?", "vi"), session);
 
         verify(retrieval).retrieveDetailedFromText("AI/LLM Engineer tại DataForge", 5);
         assertThat(response.citations()).hasSize(1);
@@ -222,11 +233,11 @@ class ChatServiceTest {
         when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList()))
                 .thenReturn("Mình chưa rõ bạn muốn hỏi job nào.");
 
-        ChatRequest request = new ChatRequest("job đó yêu cầu gì?", "vi", List.of(
-                new ChatRequest.HistoryMessage("assistant", "Danh sách", List.of(
-                        new ChatRequest.HistoryCitation(999L, "Hidden", "/jobs/hidden-999")))
+        ChatSession session = new ChatSession(UUID.randomUUID(), false, List.of(
+                new StoredMessage("assistant", "Danh sách",
+                        List.of(new Citation(999L, "Hidden", "/jobs/hidden-999")))
         ));
-        ChatResponse response = service.chat(request);
+        ChatResponse response = service.chat(new ChatRequest("job đó yêu cầu gì?", "vi"), session);
 
         verify(retrieval, never()).retrieveOutcome(anyString(), anyInt());
         assertThat(response.citations()).isEmpty();
@@ -246,7 +257,7 @@ class ChatServiceTest {
         when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(outcome);
 
         ChatResponse response = service.chat(new ChatRequest(
-                "Có bao nhiêu job Java full-time lương từ 1500 tại TechNova?", "vi", List.of()));
+                "Có bao nhiêu job Java full-time lương từ 1500 tại TechNova?", "vi"));
 
         assertThat(response.answer())
                 .contains("**7**", "công ty TechNova", "kỹ năng Java", "Full-time", "lương từ 1500")
@@ -270,7 +281,7 @@ class ChatServiceTest {
         when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(zero);
 
         ChatResponse response = service.chat(new ChatRequest(
-                "How many contract jobs at Corp up to 1000?", "en", List.of()));
+                "How many contract jobs at Corp up to 1000?", "en"));
 
         assertThat(response.answer())
                 .contains("no public job openings", "company Corp", "Contract", "salary up to 1000");
@@ -292,7 +303,7 @@ class ChatServiceTest {
                 List.of(new StatsSection(ChatQueryPlan.GroupBy.COMPANY, counts)), plan);
         when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(outcome);
 
-        ChatResponse response = service.chat(new ChatRequest("Thống kê job theo công ty", "vi", List.of()));
+        ChatResponse response = service.chat(new ChatRequest("Thống kê job theo công ty", "vi"));
 
         assertThat(response.answer())
                 .contains("Thống kê tin tuyển dụng công khai theo công ty", "tổng **5** tin",
@@ -320,7 +331,7 @@ class ChatServiceTest {
                 plan);
         when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(outcome);
 
-        ChatResponse response = service.chat(new ChatRequest("Give me job stats", "en", List.of()));
+        ChatResponse response = service.chat(new ChatRequest("Give me job stats", "en"));
 
         assertThat(response.answer())
                 .contains("There are **3** public job openings",
@@ -345,7 +356,7 @@ class ChatServiceTest {
         when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList()))
                 .thenReturn("Chi tiết job Test Job");
 
-        ChatResponse response = service.chat(new ChatRequest("Chi tiết Test Job", "vi", List.of()));
+        ChatResponse response = service.chat(new ChatRequest("Chi tiết Test Job", "vi"));
 
         ArgumentCaptor<String> promptCaptor = ArgumentCaptor.forClass(String.class);
         verify(provider).complete(promptCaptor.capture(), org.mockito.ArgumentMatchers.anyList());
@@ -371,7 +382,7 @@ class ChatServiceTest {
         when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList()))
                 .thenReturn("id=7 | Test Job | company=Test Corp");
 
-        ChatResponse response = service.chat(new ChatRequest("Chi tiết Test Job", "vi", List.of()));
+        ChatResponse response = service.chat(new ChatRequest("Chi tiết Test Job", "vi"));
 
         assertThat(response.answer())
                 .contains("Liên hệ HR công khai: email: hr@example.com")
@@ -391,7 +402,7 @@ class ChatServiceTest {
                 .thenReturn(RetrievalOutcome.detail(plan, List.of(job())));
         when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn("Details");
 
-        service.chat(new ChatRequest("What are the requirements of Test Job?", "en", List.of()));
+        service.chat(new ChatRequest("What are the requirements of Test Job?", "en"));
 
         ArgumentCaptor<String> promptCaptor = ArgumentCaptor.forClass(String.class);
         verify(provider).complete(promptCaptor.capture(), org.mockito.ArgumentMatchers.anyList());
@@ -411,7 +422,7 @@ class ChatServiceTest {
                 .thenReturn(new ChatToolCallingService.ToolChatResult(
                         "Có job phù hợp", List.of(job(8L)), true));
 
-        ChatResponse response = service.chat(new ChatRequest("Tìm job mới", "vi", List.of()));
+        ChatResponse response = service.chat(new ChatRequest("Tìm job mới", "vi"));
 
         assertThat(response.answer()).isEqualTo("Có job phù hợp");
         assertThat(response.citations()).hasSize(2);
@@ -435,7 +446,7 @@ class ChatServiceTest {
         when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(searchOutcome(job()));
         when(toolProvider.complete(anyString(), anyList())).thenReturn("RAG answer");
 
-        ChatResponse response = service.chat(new ChatRequest("Tìm job Java", "vi", List.of()));
+        ChatResponse response = service.chat(new ChatRequest("Tìm job Java", "vi"));
 
         assertThat(response.answer()).isEqualTo("RAG answer");
         verify(toolCallingService, never()).chat(org.mockito.ArgumentMatchers.any(ToolCallingChatProvider.class), anyString(), anyList());
@@ -455,7 +466,7 @@ class ChatServiceTest {
         when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(searchOutcome(job()));
         when(toolProvider.complete(anyString(), anyList())).thenReturn("RAG answer");
 
-        ChatResponse response = service.chat(new ChatRequest("Tìm job Java", "vi", List.of()));
+        ChatResponse response = service.chat(new ChatRequest("Tìm job Java", "vi"));
 
         assertThat(response.answer()).isEqualTo("RAG answer");
         verify(toolCallingService, never()).chat(
@@ -476,7 +487,7 @@ class ChatServiceTest {
                 .thenThrow(new RuntimeException("tools unsupported"));
         when(toolProvider.complete(anyString(), anyList())).thenReturn("RAG fallback");
 
-        ChatResponse response = service.chat(new ChatRequest("Tìm job Java", "vi", List.of()));
+        ChatResponse response = service.chat(new ChatRequest("Tìm job Java", "vi"));
 
         assertThat(response.answer()).isEqualTo("RAG fallback");
         assertThat(response.citations()).hasSize(1);
@@ -499,7 +510,7 @@ class ChatServiceTest {
                 .thenReturn(new ChatToolCallingService.ToolChatResult(
                         "Không tìm thấy job phù hợp", List.of(), true));
 
-        ChatResponse response = service.chat(new ChatRequest("Tìm job không tồn tại", "vi", List.of()));
+        ChatResponse response = service.chat(new ChatRequest("Tìm job không tồn tại", "vi"));
 
         assertThat(response.answer()).isEqualTo("Không tìm thấy job phù hợp");
         assertThat(response.citations()).isEmpty();
@@ -518,10 +529,132 @@ class ChatServiceTest {
                 .thenReturn(new ChatToolCallingService.ToolChatResult(
                         "id=8 | Second Job | company=Test Corp", List.of(job(8L)), true));
 
-        ChatResponse response = service.chat(new ChatRequest("Tìm job mới", "vi", List.of()));
+        ChatResponse response = service.chat(new ChatRequest("Tìm job mới", "vi"));
 
         assertThat(response.answer()).contains("Second Job").doesNotContain("id=", "company=");
         assertThat(response.citations().getFirst().id()).isEqualTo(8L);
+    }
+
+    @Test
+    void persistsRagTurnTraceWithPromptAndMetadata() {
+        UUID conversationId = UUID.randomUUID();
+        ChatSession session = new ChatSession(conversationId, false, List.of());
+        when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(searchOutcome(job()));
+        when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn("Câu trả lời RAG");
+
+        ChatResponse response = service.chat(new ChatRequest("Tìm việc", "vi"), session);
+
+        ArgumentCaptor<SaveTurnRequest> captor = ArgumentCaptor.forClass(SaveTurnRequest.class);
+        verify(historyService).saveTurn(captor.capture());
+        SaveTurnRequest saved = captor.getValue();
+        assertThat(saved.conversationId()).isEqualTo(conversationId);
+        assertThat(saved.locale()).isEqualTo("vi");
+        assertThat(saved.userMessage()).isEqualTo("Tìm việc");
+        assertThat(saved.assistantAnswer()).isEqualTo("Câu trả lời RAG");
+        assertThat(saved.citations()).hasSize(1);
+        ChatHistoryService.TurnMetadata meta = saved.metadata();
+        assertThat(meta.provider()).isEqualTo("ollama");
+        assertThat(meta.model()).isEqualTo("qwen2.5:3b");
+        assertThat(meta.promptProfile()).isEqualTo("LOCAL");
+        assertThat(meta.mode()).isEqualTo("RAG");
+        assertThat(meta.degraded()).isFalse();
+        assertThat(meta.latencyMs()).isGreaterThanOrEqualTo(0);
+        assertThat(meta.systemPrompt()).contains("FAQ knowledge", "Test Job");
+        assertThat(meta.toolTrace()).isEmpty();
+        assertThat(meta.requestMeta()).containsEntry("tool_used", false);
+        assertThat(response.conversationId()).isEqualTo(conversationId.toString());
+    }
+
+    @Test
+    void persistsDeterministicCountTraceWithoutPrompt() {
+        UUID conversationId = UUID.randomUUID();
+        ChatSession session = new ChatSession(conversationId, false, List.of());
+        JobSearchCriteria criteria = new JobSearchCriteria(
+                null, null, List.of("java"), "fulltime", new BigDecimal("1500"), null,
+                null, null, "technova", "salary_desc", List.of(), true);
+        ChatQueryPlan plan = new ChatQueryPlan(
+                ChatQueryPlan.Kind.COUNT, criteria, 5, ChatQueryPlan.GroupBy.OVERVIEW,
+                ChatQueryPlan.SortMode.SALARY_DESC, false, false, "TechNova", null,
+                List.of("Java"), "fulltime", null, new BigDecimal("1500"), null);
+        RetrievalOutcome outcome = new RetrievalOutcome(
+                RetrievalOutcome.Kind.COUNT, List.of(job()), 7, List.of(), plan);
+        when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(outcome);
+
+        service.chat(new ChatRequest("Có bao nhiêu job Java?", "vi"), session);
+
+        ArgumentCaptor<SaveTurnRequest> captor = ArgumentCaptor.forClass(SaveTurnRequest.class);
+        verify(historyService).saveTurn(captor.capture());
+        SaveTurnRequest saved = captor.getValue();
+        assertThat(saved.metadata().mode()).isEqualTo("COUNT");
+        assertThat(saved.metadata().systemPrompt()).isNull();
+        assertThat(saved.citations()).hasSize(1);
+        assertThat(saved.metadata().requestMeta()).containsEntry("deterministic", true);
+        verify(provider, never()).complete(anyString(), anyList());
+    }
+
+    @Test
+    void persistsToolTraceAndToolMode() {
+        ToolCallingChatProvider toolProvider = mock(ToolCallingChatProvider.class);
+        when(providerFactory.providerFor(org.mockito.ArgumentMatchers.any(ChatProviderConfig.class)))
+                .thenReturn(toolProvider);
+        when(settingsService.resolve()).thenReturn(new ChatSettingsService.ResolvedChatSettings(
+                "db", new ChatProviderConfig(
+                        "openai", "https://api.openai.com/v1", "gpt-4o-mini", "sk-test", 60000, true)));
+        when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(searchOutcome(job()));
+        when(toolCallingService.chat(org.mockito.ArgumentMatchers.eq(toolProvider), anyString(), anyList()))
+                .thenReturn(new ChatToolCallingService.ToolChatResult(
+                        "Có job phù hợp", List.of(job(8L)), true, true,
+                        List.of(new ToolTraceEntry("call_1", "search_jobs", "{\"query\":\"Java\"}",
+                                "{\"total\":1}"))));
+
+        UUID conversationId = UUID.randomUUID();
+        service.chat(new ChatRequest("Tìm job mới", "vi"),
+                new ChatSession(conversationId, false, List.of()));
+
+        ArgumentCaptor<SaveTurnRequest> captor = ArgumentCaptor.forClass(SaveTurnRequest.class);
+        verify(historyService).saveTurn(captor.capture());
+        SaveTurnRequest saved = captor.getValue();
+        assertThat(saved.metadata().mode()).isEqualTo("TOOL");
+        assertThat(saved.metadata().systemPrompt()).contains("Quy tắc gọi công cụ");
+        assertThat(saved.metadata().toolTrace()).hasSize(1);
+        assertThat(saved.metadata().toolTrace().getFirst().name()).isEqualTo("search_jobs");
+        assertThat(saved.metadata().requestMeta()).containsEntry("tool_used", true);
+    }
+
+    @Test
+    void persistsDegradedFallbackTrace() {
+        UUID conversationId = UUID.randomUUID();
+        when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(searchOutcome(job()));
+        when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList()))
+                .thenThrow(new ChatProviderException("timeout"));
+
+        ChatResponse response = service.chat(new ChatRequest("hello", "en"),
+                new ChatSession(conversationId, false, List.of()));
+
+        ArgumentCaptor<SaveTurnRequest> captor = ArgumentCaptor.forClass(SaveTurnRequest.class);
+        verify(historyService).saveTurn(captor.capture());
+        SaveTurnRequest saved = captor.getValue();
+        assertThat(saved.metadata().degraded()).isTrue();
+        assertThat(saved.metadata().mode()).isEqualTo("RAG");
+        assertThat(saved.metadata().systemPrompt()).contains("FAQ knowledge");
+        assertThat(saved.metadata().requestMeta()).containsEntry("provider_error", true);
+        assertThat(response.degraded()).isTrue();
+    }
+
+    @Test
+    void doesNotFailChatWhenHistoryPersistenceFails() {
+        UUID conversationId = UUID.randomUUID();
+        when(retrieval.retrieveOutcome(anyString(), anyInt())).thenReturn(searchOutcome(job()));
+        when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn("answer");
+        org.mockito.Mockito.doThrow(new RuntimeException("db down"))
+                .when(historyService).saveTurn(org.mockito.ArgumentMatchers.any(SaveTurnRequest.class));
+
+        ChatResponse response = service.chat(new ChatRequest("Tìm việc", "vi"),
+                new ChatSession(conversationId, false, List.of()));
+
+        assertThat(response.answer()).isEqualTo("answer");
+        assertThat(response.degraded()).isFalse();
+        assertThat(response.citations()).hasSize(1);
     }
 
     @Test
@@ -530,7 +663,7 @@ class ChatServiceTest {
         when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList()))
                 .thenThrow(new ChatProviderException("timeout"));
 
-        ChatResponse response = service.chat(new ChatRequest("hello", "en", List.of()));
+        ChatResponse response = service.chat(new ChatRequest("hello", "en"));
 
         assertThat(response.degraded()).isTrue();
         assertThat(response.answer()).contains("temporarily unavailable");
@@ -546,7 +679,7 @@ class ChatServiceTest {
                         + "| location=Remote | timezone=UTC+7 | salary=1000.00-2000.00 USD "
                         + "| tags=Java | url=/jobs/test-job-7");
 
-        ChatResponse response = service.chat(new ChatRequest("job nào phù hợp?", "vi", List.of()));
+        ChatResponse response = service.chat(new ChatRequest("job nào phù hợp?", "vi"));
 
         assertThat(response.answer())
                 .doesNotContain("id=", "company=", "category=", "tags=", "|", "/jobs/")
@@ -561,7 +694,7 @@ class ChatServiceTest {
         when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn(
                 "id=7 | Test Job | company=Test Corp | salary=1000.00-2000.00 USD");
 
-        ChatResponse response = service.chat(new ChatRequest("Find a job", "en", List.of()));
+        ChatResponse response = service.chat(new ChatRequest("Find a job", "en"));
 
         assertThat(response.answer())
                 .doesNotContain("id=", "company=", "|")
@@ -574,7 +707,7 @@ class ChatServiceTest {
         when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn(
                 "Company: Test Corp\nSalary: 1000 - 2000 USD\nLocation: Remote\nType: Full-time");
 
-        ChatResponse response = service.chat(new ChatRequest("Find a job", "en", List.of()));
+        ChatResponse response = service.chat(new ChatRequest("Find a job", "en"));
 
         assertThat(response.answer())
                 .doesNotContain("Company:", "Salary:", "Location:", "Type:")
@@ -588,7 +721,7 @@ class ChatServiceTest {
         when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn(
                 "1. **Test Job**\n   - Công ty: Test Corp\n   - Lương: 1000 - 2000 USD\n   - Địa điểm: Remote");
 
-        ChatResponse response = service.chat(new ChatRequest("So sánh job Frontend ở Hà Nội", "vi", List.of()));
+        ChatResponse response = service.chat(new ChatRequest("So sánh job Frontend ở Hà Nội", "vi"));
 
         assertThat(response.answer())
                 .doesNotContain("Công ty:", "Lương:", "Địa điểm:")
@@ -601,14 +734,14 @@ class ChatServiceTest {
         when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn(
                 "id=7 | Test Job | company=Test Corp");
 
-        ChatResponse vi = service.chat(new ChatRequest("Tìm việc", "vi", List.of()));
+        ChatResponse vi = service.chat(new ChatRequest("Tìm việc", "vi"));
         assertThat(vi.answer())
                 .contains("hình thức Full-time", "1000 - 2000 USD")
                 .doesNotContain("địa điểm Remote", "Remote");
 
         when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn(
                 "id=7 | Test Job | company=Test Corp");
-        ChatResponse en = service.chat(new ChatRequest("Find a job", "en", List.of()));
+        ChatResponse en = service.chat(new ChatRequest("Find a job", "en"));
         assertThat(en.answer())
                 .contains("type: Full-time", "1000 - 2000 USD")
                 .doesNotContain("location: Remote", "Remote");
@@ -620,7 +753,7 @@ class ChatServiceTest {
         when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList()))
                 .thenReturn("  Hiện có vị trí Test Job tại Test Corp, lương 1000 - 2000 USD.  ");
 
-        ChatResponse response = service.chat(new ChatRequest("Tìm việc", "vi", List.of()));
+        ChatResponse response = service.chat(new ChatRequest("Tìm việc", "vi"));
 
         assertThat(response.answer()).isEqualTo("Hiện có vị trí Test Job tại Test Corp, lương 1000 - 2000 USD.");
     }
@@ -630,7 +763,7 @@ class ChatServiceTest {
         when(retrieval.retrieveOutcome(anyString(), anyInt())).thenThrow(new RuntimeException("db down"));
         when(provider.complete(anyString(), org.mockito.ArgumentMatchers.anyList())).thenReturn("answer");
 
-        ChatResponse response = service.chat(new ChatRequest("hello", "en", List.of()));
+        ChatResponse response = service.chat(new ChatRequest("hello", "en"));
 
         assertThat(response.degraded()).isFalse();
         assertThat(response.citations()).isEmpty();

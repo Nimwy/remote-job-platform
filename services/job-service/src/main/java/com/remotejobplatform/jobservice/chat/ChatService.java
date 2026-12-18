@@ -13,12 +13,17 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import com.remotejobplatform.jobservice.chat.ChatHistoryService.ChatSession;
+import com.remotejobplatform.jobservice.chat.ChatHistoryService.SaveTurnRequest;
+import com.remotejobplatform.jobservice.chat.ChatHistoryService.StoredMessage;
+import com.remotejobplatform.jobservice.chat.ChatHistoryService.TurnMetadata;
 import com.remotejobplatform.jobservice.chat.ChatPromptBuilder.PromptProfile;
 import com.remotejobplatform.jobservice.chat.ChatProvider.ChatProviderException;
 import com.remotejobplatform.jobservice.chat.ChatProvider.Message;
 import com.remotejobplatform.jobservice.chat.ChatQueryPlan.GroupBy;
 import com.remotejobplatform.jobservice.chat.ChatSettingsService.ResolvedChatSettings;
 import com.remotejobplatform.jobservice.chat.ChatToolCallingService.ToolChatResult;
+import com.remotejobplatform.jobservice.chat.ChatToolCallingService.ToolTraceEntry;
 import com.remotejobplatform.jobservice.chat.JobRetrievalService.JobContext;
 import com.remotejobplatform.jobservice.chat.RetrievalOutcome.StatsSection;
 import com.remotejobplatform.jobservice.chat.dto.ChatRequest;
@@ -40,6 +45,7 @@ public class ChatService {
     private final JobRetrievalService retrievalService;
     private final KnowledgeService knowledgeService;
     private final ChatToolCallingService toolCallingService;
+    private final ChatHistoryService historyService;
     private final ChatPromptBuilder promptBuilder = new ChatPromptBuilder();
 
     public ChatService(ChatProviderFactory providerFactory,
@@ -47,25 +53,46 @@ public class ChatService {
                        ChatProperties properties,
                        JobRetrievalService retrievalService,
                        KnowledgeService knowledgeService,
-                       ChatToolCallingService toolCallingService) {
+                       ChatToolCallingService toolCallingService,
+                       ChatHistoryService historyService) {
         this.providerFactory = providerFactory;
         this.settingsService = settingsService;
         this.properties = properties;
         this.retrievalService = retrievalService;
         this.knowledgeService = knowledgeService;
         this.toolCallingService = toolCallingService;
+        this.historyService = historyService;
     }
 
+    /** Tiện ích cho unit test/không có phiên DB; controller luôn truyền session từ cookie. */
     public ChatResponse chat(ChatRequest request) {
+        return chat(request, ChatSession.ephemeral());
+    }
+
+    public ChatResponse chat(ChatRequest request, ChatSession session) {
+        long startedNanos = System.nanoTime();
+        ChatSession activeSession = session == null ? ChatSession.ephemeral() : session;
         String language = ChatLanguageDetector.detect(request.message(), request.locale());
-        List<Message> history = buildHistory(request);
+        List<Message> history = buildHistory(activeSession, request.message());
+        int storedHistoryCount = activeSession.history().size();
+
+        ResolvedChatSettings resolved = resolveSettings();
+        ChatProviderConfig providerConfig = resolved.config();
+        String activeProvider = providerConfig != null
+                ? providerConfig.provider()
+                : properties.getProvider();
+        PromptProfile profile = promptBuilder.profileForProvider(activeProvider);
+        String traceProvider = providerConfig != null ? providerConfig.provider() : "stub";
+        String traceModel = providerConfig != null ? providerConfig.model() : null;
+        String traceProfile = profile.name();
 
         boolean followUp = ChatQueryAnalyzer.isFollowUpReference(request.message());
+        boolean comparison = ChatQueryAnalyzer.isComparison(request.message());
         List<JobContext> jobs = List.of();
         RetrievalOutcome outcome = null;
         if (followUp) {
             try {
-                jobs = resolveReferencedJobs(request, properties.getMaxJobs());
+                jobs = resolveReferencedJobs(request, activeSession, properties.getMaxJobs());
                 if (jobs.isEmpty()) {
                     jobs = retrievalService.retrieveDetailedFromText(request.message(), properties.getMaxJobs());
                 }
@@ -80,28 +107,22 @@ public class ChatService {
                 log.warn("Job retrieval failed: {}", ex.getMessage());
             }
             if (outcome != null && outcome.kind() == RetrievalOutcome.Kind.COUNT) {
-                return new ChatResponse(countAnswer(language, outcome), toCitations(jobs), false);
+                String answer = countAnswer(language, outcome);
+                return persistAndRespond(activeSession, request, language, answer, toCitations(jobs),
+                        "COUNT", false, null, traceProvider, traceModel, traceProfile,
+                        List.of(), deterministicMeta(storedHistoryCount), startedNanos);
             }
             if (outcome != null && outcome.kind() == RetrievalOutcome.Kind.STATS) {
-                return new ChatResponse(statsAnswer(language, outcome), List.of(), false);
+                String answer = statsAnswer(language, outcome);
+                return persistAndRespond(activeSession, request, language, answer, List.of(),
+                        "STATS", false, null, traceProvider, traceModel, traceProfile,
+                        List.of(), deterministicMeta(storedHistoryCount), startedNanos);
             }
         }
 
         List<Citation> citations = toCitations(jobs);
-        ResolvedChatSettings resolved;
-        try {
-            resolved = settingsService.resolve();
-        } catch (RuntimeException ex) {
-            log.warn("Chat settings resolution failed: {}", ex.getMessage());
-            resolved = new ResolvedChatSettings("stub", null);
-        }
-        ChatProviderConfig providerConfig = resolved.config();
-        String activeProvider = providerConfig != null
-                ? providerConfig.provider()
-                : properties.getProvider();
-        PromptProfile profile = promptBuilder.profileForProvider(activeProvider);
         List<String> addons = new ArrayList<>();
-        if (ChatQueryAnalyzer.isComparison(request.message())) {
+        if (comparison) {
             addons.add(promptBuilder.comparisonAddon(profile, language));
         }
         if (followUp) {
@@ -122,6 +143,8 @@ public class ChatService {
                 && providerConfig != null
                 && providerConfig.toolCallingEnabled()
                 && !"ollama".equalsIgnoreCase(String.valueOf(providerConfig.provider()).trim());
+        String normalMode = normalMode(followUp, outcome, comparison);
+        boolean toolFallback = false;
         if (useTools) {
             List<String> toolAddons = new ArrayList<>(addons);
             toolAddons.add(promptBuilder.toolCallingAddon(profile, language));
@@ -137,20 +160,128 @@ public class ChatService {
                         (ToolCallingChatProvider) provider, toolPrompt, history);
                 List<JobContext> finalJobs = mergeToolJobs(jobs, toolResult);
                 String answer = sanitizeAnswer(toolResult.answer(), language, finalJobs);
-                return new ChatResponse(answer, toCitations(finalJobs), false);
+                String mode = toolResult.toolUsed() ? "TOOL" : normalMode;
+                Map<String, Object> meta = turnMeta(true, toolResult.toolUsed(), false, storedHistoryCount);
+                putIntentMeta(meta, comparison, followUp, outcome);
+                return persistAndRespond(activeSession, request, language, answer, toCitations(finalJobs),
+                        mode, false, toolPrompt, traceProvider, traceModel, traceProfile,
+                        toolResult.toolTrace(), meta, startedNanos);
             } catch (RuntimeException ex) {
                 log.warn("Tool calling failed; falling back to RAG: {}", ex.getMessage());
+                toolFallback = true;
             }
         }
 
         try {
             String rawAnswer = provider.complete(baseSystemPrompt, history);
             String answer = sanitizeAnswer(rawAnswer, language, jobs);
-            return new ChatResponse(answer, citations, false);
+            Map<String, Object> meta = turnMeta(useTools, false, toolFallback, storedHistoryCount);
+            putIntentMeta(meta, comparison, followUp, outcome);
+            return persistAndRespond(activeSession, request, language, answer, citations,
+                    normalMode, false, baseSystemPrompt, traceProvider, traceModel, traceProfile,
+                    List.of(), meta, startedNanos);
         } catch (ChatProviderException ex) {
             log.warn("Chat provider failed: {}", ex.getMessage());
-            return new ChatResponse(fallbackAnswer(language), citations, true);
+            Map<String, Object> meta = turnMeta(useTools, false, toolFallback, storedHistoryCount);
+            putIntentMeta(meta, comparison, followUp, outcome);
+            meta.put("provider_error", true);
+            return persistAndRespond(activeSession, request, language, fallbackAnswer(language), citations,
+                    normalMode, true, baseSystemPrompt, traceProvider, traceModel, traceProfile,
+                    List.of(), meta, startedNanos);
         }
+    }
+
+    private ResolvedChatSettings resolveSettings() {
+        try {
+            return settingsService.resolve();
+        } catch (RuntimeException ex) {
+            log.warn("Chat settings resolution failed: {}", ex.getMessage());
+            return new ResolvedChatSettings("stub", null);
+        }
+    }
+
+    private String normalMode(boolean followUp, RetrievalOutcome outcome, boolean comparison) {
+        if (followUp) {
+            return "FOLLOW_UP";
+        }
+        if (outcome != null && outcome.kind() == RetrievalOutcome.Kind.DETAIL) {
+            return "DETAIL";
+        }
+        if (comparison) {
+            return "COMPARISON";
+        }
+        return "RAG";
+    }
+
+    private Map<String, Object> deterministicMeta(int storedHistoryCount) {
+        Map<String, Object> meta = new LinkedHashMap<>();
+        meta.put("deterministic", true);
+        meta.put("history_messages", storedHistoryCount);
+        return meta;
+    }
+
+    private Map<String, Object> turnMeta(boolean toolCallingEnabled,
+                                         boolean toolUsed,
+                                         boolean toolFallback,
+                                         int storedHistoryCount) {
+        Map<String, Object> meta = new LinkedHashMap<>();
+        meta.put("tool_calling_enabled", toolCallingEnabled);
+        meta.put("tool_used", toolUsed);
+        meta.put("tool_fallback", toolFallback);
+        meta.put("history_messages", storedHistoryCount);
+        return meta;
+    }
+
+    private void putIntentMeta(Map<String, Object> meta,
+                               boolean comparison,
+                               boolean followUp,
+                               RetrievalOutcome outcome) {
+        meta.put("comparison", comparison);
+        meta.put("follow_up", followUp);
+        meta.put("detail", outcome != null && outcome.kind() == RetrievalOutcome.Kind.DETAIL);
+    }
+
+    private ChatResponse persistAndRespond(ChatSession session,
+                                           ChatRequest request,
+                                           String language,
+                                           String answer,
+                                           List<Citation> citations,
+                                           String mode,
+                                           boolean degraded,
+                                           String systemPrompt,
+                                           String provider,
+                                           String model,
+                                           String promptProfile,
+                                           List<ToolTraceEntry> toolTrace,
+                                           Map<String, Object> requestMeta,
+                                           long startedNanos) {
+        long latencyMs = Math.max(0, (System.nanoTime() - startedNanos) / 1_000_000);
+        String conversationId = session != null && session.conversationId() != null
+                ? session.conversationId().toString()
+                : null;
+        if (session != null && session.conversationId() != null) {
+            try {
+                historyService.saveTurn(new SaveTurnRequest(
+                        session.conversationId(),
+                        language,
+                        request.message().trim(),
+                        answer,
+                        citations,
+                        new TurnMetadata(
+                                provider,
+                                model,
+                                promptProfile,
+                                mode,
+                                degraded,
+                                latencyMs,
+                                systemPrompt,
+                                toolTrace,
+                                requestMeta)));
+            } catch (RuntimeException ex) {
+                log.warn("Cannot persist chat turn: {}", ex.getMessage());
+            }
+        }
+        return new ChatResponse(answer, citations, degraded, conversationId);
     }
 
     private List<JobContext> mergeToolJobs(List<JobContext> ragJobs, ToolChatResult toolResult) {
@@ -183,28 +314,26 @@ public class ChatService {
                 .toList();
     }
 
-    private List<Message> buildHistory(ChatRequest request) {
+    private List<Message> buildHistory(ChatSession session, String currentMessage) {
         List<Message> messages = new ArrayList<>();
-        if (request.history() != null) {
-            int max = Math.max(0, properties.getMaxHistory());
-            List<ChatRequest.HistoryMessage> incoming = request.history();
-            int start = Math.max(0, incoming.size() - max);
-            for (ChatRequest.HistoryMessage item : incoming.subList(start, incoming.size())) {
-                messages.add(new Message(item.role(), item.content()));
-            }
+        int max = Math.max(0, properties.getMaxHistory());
+        List<StoredMessage> stored = session == null ? List.of() : session.history();
+        int start = Math.max(0, stored.size() - max);
+        for (StoredMessage item : stored.subList(start, stored.size())) {
+            messages.add(new Message(item.role(), item.content()));
         }
-        messages.add(new Message("user", request.message().trim()));
+        messages.add(new Message("user", currentMessage.trim()));
         return messages;
     }
 
-    private List<JobContext> resolveReferencedJobs(ChatRequest request, int maxJobs) {
-        List<ChatRequest.HistoryMessage> history = request.history();
-        if (history == null || history.isEmpty()) {
+    private List<JobContext> resolveReferencedJobs(ChatRequest request, ChatSession session, int maxJobs) {
+        List<StoredMessage> history = session == null ? List.of() : session.history();
+        if (history.isEmpty()) {
             return List.of();
         }
-        ChatRequest.HistoryMessage lastAssistant = null;
+        StoredMessage lastAssistant = null;
         for (int index = history.size() - 1; index >= 0; index--) {
-            ChatRequest.HistoryMessage message = history.get(index);
+            StoredMessage message = history.get(index);
             if ("assistant".equals(message.role())) {
                 lastAssistant = message;
                 break;
@@ -213,10 +342,10 @@ public class ChatService {
         if (lastAssistant == null) {
             return List.of();
         }
-        List<ChatRequest.HistoryCitation> citations = lastAssistant.citations();
+        List<Citation> citations = lastAssistant.citations();
         if (citations != null && !citations.isEmpty()) {
             List<Long> ids = citations.stream()
-                    .map(ChatRequest.HistoryCitation::id)
+                    .map(Citation::id)
                     .filter(id -> id != null && id > 0)
                     .distinct()
                     .toList();
