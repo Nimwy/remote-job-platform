@@ -3,17 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ApiError } from "@/lib/api";
-import {
-  CHAT_STORAGE_KEY,
-  createMessageId,
-  ensureChatSession,
-  loadChatMessages,
-  saveChatMessages,
-  toHistoryPayload,
-  type ChatMessageItem,
-} from "@/lib/chat";
-import { sendChat } from "@/services/chat";
-import type { ChatHistoryMessage } from "@/types";
+import { createMessageId, mapHistoryMessages, type ChatMessageItem } from "@/lib/chat";
+import { getChatHistory, sendChat } from "@/services/chat";
 
 export type ChatError = {
   message: string;
@@ -22,7 +13,6 @@ export type ChatError = {
 
 type FailedRequest = {
   message: string;
-  history: ChatHistoryMessage[];
 };
 
 export function useChat(locale: string) {
@@ -31,42 +21,51 @@ export function useChat(locale: string) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<ChatError | null>(null);
   const messagesRef = useRef<ChatMessageItem[]>([]);
+  const loadedRef = useRef(false);
   const failedRequestRef = useRef<FailedRequest | null>(null);
 
   const applyMessages = useCallback((next: ChatMessageItem[]) => {
     messagesRef.current = next;
     setMessages(next);
-    saveChatMessages(next);
   }, []);
 
-  // Khởi tạo phiên trình duyệt: không có session cookie → xoá lịch sử cũ.
+  // DB là nguồn duy nhất: tải lịch sử theo cookie HttpOnly từ backend.
   useEffect(() => {
-    ensureChatSession();
-    const stored = loadChatMessages();
-    messagesRef.current = stored;
-    setMessages(stored);
-    setLoaded(true);
+    let cancelled = false;
 
-    function onStorage(event: StorageEvent) {
-      if (event.key !== CHAT_STORAGE_KEY) {
-        return;
+    async function loadHistory() {
+      try {
+        const response = await getChatHistory();
+        if (cancelled) {
+          return;
+        }
+        const restored = mapHistoryMessages(response?.messages);
+        applyMessages(restored);
+      } catch {
+        if (!cancelled) {
+          applyMessages([]);
+        }
+      } finally {
+        if (!cancelled) {
+          loadedRef.current = true;
+          setLoaded(true);
+        }
       }
-      const synced = loadChatMessages();
-      messagesRef.current = synced;
-      setMessages(synced);
     }
 
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, []);
+    void loadHistory();
+    return () => {
+      cancelled = true;
+    };
+  }, [applyMessages]);
 
   const requestAnswer = useCallback(
-    async (message: string, history: ChatHistoryMessage[]) => {
+    async (message: string) => {
       setPending(true);
       setError(null);
       failedRequestRef.current = null;
       try {
-        const response = await sendChat({ message, locale, history });
+        const response = await sendChat({ message, locale });
         applyMessages([
           ...messagesRef.current,
           {
@@ -80,7 +79,7 @@ export function useChat(locale: string) {
         ]);
       } catch (caught) {
         const rateLimited = caught instanceof ApiError && caught.code === "rate_limit_exceeded";
-        failedRequestRef.current = { message, history };
+        failedRequestRef.current = { message };
         setError({
           message: caught instanceof ApiError ? caught.message : "chat_error",
           rateLimited,
@@ -95,15 +94,14 @@ export function useChat(locale: string) {
   const send = useCallback(
     (raw: string) => {
       const text = raw.trim();
-      if (!text || pending) {
+      if (!text || pending || !loadedRef.current) {
         return false;
       }
-      const history = toHistoryPayload(messagesRef.current);
       applyMessages([
         ...messagesRef.current,
         { id: createMessageId(), role: "user", content: text },
       ]);
-      void requestAnswer(text, history);
+      void requestAnswer(text);
       return true;
     },
     [applyMessages, pending, requestAnswer],
@@ -114,7 +112,7 @@ export function useChat(locale: string) {
     if (!failed || pending) {
       return;
     }
-    void requestAnswer(failed.message, failed.history);
+    void requestAnswer(failed.message);
   }, [pending, requestAnswer]);
 
   return {

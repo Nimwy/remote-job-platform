@@ -1,23 +1,49 @@
-import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
-const CHAT_STORAGE_KEY = "rjp:chat:v1";
-const ANSWER = "Có việc Java Developer tại Test Corp, lương 1000-2000 USD.";
 const CITATION = { id: 6, title: "Java Developer", url: "/jobs/java-developer-6" };
+const ANSWER = "Có việc Java Developer tại Test Corp, lương 1000-2000 USD.";
+const CHAT_HISTORY_PATTERN = /\/api\/chat\/history(?:\?.*)?$/;
+const CHAT_PATTERN = /\/api\/chat(?:\?.*)?$/;
 
-type ChatHistoryPayload = {
-  role: string;
+type StoredChatMessage = {
+  role: "user" | "assistant";
   content: string;
   citations?: typeof CITATION[];
+  created_at?: string;
 };
 
 type ChatPayload = {
   message: string;
   locale?: string;
-  history?: ChatHistoryPayload[];
 };
 
-async function mockChat(page: Page, calls: ChatPayload[] = []) {
-  await page.route("**/api/chat", async (route: Route) => {
+type ChatHistoryPayload = {
+  messages: StoredChatMessage[];
+};
+
+async function mockHistory(
+  page: Page,
+  messages: StoredChatMessage[] = [],
+  calls: ChatHistoryPayload[] = [],
+) {
+  await page.route(CHAT_HISTORY_PATTERN, async (route) => {
+    const response = { messages };
+    calls.push(response);
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(response),
+    });
+  });
+}
+
+async function mockChat(
+  page: Page,
+  calls: ChatPayload[] = [],
+  history: StoredChatMessage[] = [],
+) {
+  await mockHistory(page, history);
+  await page.route(CHAT_PATTERN, async (route) => {
     calls.push(route.request().postDataJSON() as ChatPayload);
     await route.fulfill({
       status: 200,
@@ -46,6 +72,7 @@ async function sendMessage(dialog: Locator, text: string) {
 
 test.describe("Chat widget", () => {
   test("shows on public pages and hides on auth/private routes", async ({ page }) => {
+    await mockHistory(page);
     await page.goto("/vi");
     await expect(launcher(page)).toBeVisible();
 
@@ -69,11 +96,12 @@ test.describe("Chat widget", () => {
 
   test("sends a message, shows typing state, answer and citation link", async ({ page }) => {
     const calls: ChatPayload[] = [];
+    await mockHistory(page);
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    await page.route("**/api/chat", async (route) => {
+    await page.route(CHAT_PATTERN, async (route) => {
       calls.push(route.request().postDataJSON() as ChatPayload);
       await gate;
       await route.fulfill({
@@ -98,14 +126,40 @@ test.describe("Chat widget", () => {
     await expect(citation).toHaveAttribute("href", `/vi${CITATION.url}`);
 
     expect(calls).toHaveLength(1);
-    expect(calls[0].message).toBe("Có việc Java remote không?");
-    expect(calls[0].locale).toBe("vi");
-    expect(calls[0].history).toEqual([]);
+    expect(calls[0]).toEqual({ message: "Có việc Java remote không?", locale: "vi" });
+    expect(calls[0]).not.toHaveProperty("history");
   });
 
-  test("sends assistant citations in history for follow-up questions", async ({ page }) => {
+  test("loads stored history from the server on mount without localStorage or JS cookie", async ({
+    page,
+  }) => {
+    const historyCalls: ChatHistoryPayload[] = [];
+    const stored: StoredChatMessage[] = [
+      { role: "user", content: "Tìm Java" },
+      { role: "assistant", content: ANSWER, citations: [CITATION] },
+      { role: "user", content: "job đó yêu cầu gì?" },
+      { role: "assistant", content: "Yêu cầu: 3 năm Java." },
+    ];
+    await mockHistory(page, stored, historyCalls);
+
+    await page.goto("/vi");
+    const dialog = await openChat(page);
+
+    await expect(dialog.getByText("Tìm Java", { exact: true })).toBeVisible();
+    await expect(dialog.getByText(ANSWER)).toBeVisible();
+    await expect(dialog.getByText("Yêu cầu: 3 năm Java.")).toBeVisible();
+    await expect(dialog.getByRole("link", { name: CITATION.title })).toBeVisible();
+    expect(historyCalls).toHaveLength(1);
+
+    expect(await page.evaluate(() => localStorage.getItem("rjp:chat:v1"))).toBeNull();
+    const cookies = await page.context().cookies();
+    expect(cookies.some((cookie) => cookie.name === "rjp_chat_session")).toBe(false);
+  });
+
+  test("does not send client history for follow-up questions", async ({ page }) => {
     const calls: ChatPayload[] = [];
-    await page.route("**/api/chat", async (route) => {
+    await mockHistory(page);
+    await page.route(CHAT_PATTERN, async (route) => {
       const payload = route.request().postDataJSON() as ChatPayload;
       calls.push(payload);
       const followUp = payload.message === "job đó yêu cầu gì?";
@@ -129,11 +183,8 @@ test.describe("Chat widget", () => {
     await expect(dialog.getByText("Yêu cầu: 3 năm Java.")).toBeVisible();
 
     expect(calls).toHaveLength(2);
-    expect(calls[1].history).toHaveLength(2);
-    const assistantHistory = calls[1].history?.[1];
-    expect(assistantHistory?.role).toBe("assistant");
-    expect(assistantHistory?.citations).toEqual([CITATION]);
-    expect(calls[1].history?.[0]).toEqual({ role: "user", content: "Tìm Java" });
+    expect(calls[1]).toEqual({ message: "job đó yêu cầu gì?", locale: "vi" });
+    expect(calls[1]).not.toHaveProperty("history");
   });
 
   test("minimizes, keeps conversation and Esc closes the panel", async ({ page }) => {
@@ -158,22 +209,54 @@ test.describe("Chat widget", () => {
     await expect(launcher(page)).toBeVisible();
   });
 
-  test("persists history across refresh and new tab, clears when session cookie is gone", async ({
+  test("persists history across refresh and tabs via DB cookie, clears when cookie is gone", async ({
     page,
     context,
   }) => {
-    const calls: ChatPayload[] = [];
-    await mockChat(page, calls);
+    const sessionCookie = "11111111-1111-1111-1111-111111111111";
+    let serverMessages: StoredChatMessage[] = [];
+    let historyRequests = 0;
+    let postRequests = 0;
+
+    await context.route(CHAT_HISTORY_PATTERN, async (route) => {
+      historyRequests += 1;
+      const cookieHeader = route.request().headers()["cookie"] ?? "";
+      const messages = cookieHeader.includes("rjp_chat_session=") ? serverMessages : [];
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ messages }),
+      });
+    });
+    await context.route(CHAT_PATTERN, async (route) => {
+      postRequests += 1;
+      const payload = route.request().postDataJSON() as ChatPayload;
+      serverMessages = [
+        ...serverMessages,
+        { role: "user", content: payload.message },
+        { role: "assistant", content: ANSWER, citations: [CITATION] },
+      ];
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        headers: {
+          "set-cookie": `rjp_chat_session=${sessionCookie}; HttpOnly; Path=/; SameSite=Lax`,
+        },
+        body: JSON.stringify({ answer: ANSWER, citations: [CITATION], degraded: false }),
+      });
+    });
+
     await page.goto("/vi");
     let dialog = await openChat(page);
-
     await sendMessage(dialog, "Tìm Java");
     await expect(dialog.getByText(ANSWER)).toBeVisible();
 
-    const stored = await page.evaluate((key) => localStorage.getItem(key), CHAT_STORAGE_KEY);
-    expect(stored).toBeTruthy();
-    expect(JSON.parse(stored ?? "[]")).toHaveLength(2);
-    expect((await context.cookies()).some((cookie) => cookie.name === "rjp_chat_session")).toBe(true);
+    expect(await page.evaluate(() => localStorage.getItem("rjp:chat:v1"))).toBeNull();
+    const cookies = await context.cookies();
+    const session = cookies.find((cookie) => cookie.name === "rjp_chat_session");
+    expect(session?.value).toBe(sessionCookie);
+    expect(session?.httpOnly).toBe(true);
+    expect(serverMessages).toHaveLength(2);
 
     await page.reload();
     dialog = await openChat(page);
@@ -192,13 +275,16 @@ test.describe("Chat widget", () => {
     dialog = await openChat(page);
     await expect(dialog.getByText("Tìm Java", { exact: true })).toHaveCount(0);
     await expect(dialog.getByText(/Xin chào!/)).toBeVisible();
-    expect(await page.evaluate((key) => localStorage.getItem(key), CHAT_STORAGE_KEY)).toBeNull();
-    expect((await context.cookies()).some((cookie) => cookie.name === "rjp_chat_session")).toBe(true);
+    expect(await page.evaluate(() => localStorage.getItem("rjp:chat:v1"))).toBeNull();
+    expect((await context.cookies()).some((cookie) => cookie.name === "rjp_chat_session")).toBe(false);
+    expect(postRequests).toBe(1);
+    expect(historyRequests).toBeGreaterThanOrEqual(3);
   });
 
-  test("sends at most 9 history messages but keeps the full conversation", async ({ page }) => {
+  test("keeps the full conversation in UI without sending history payloads", async ({ page }) => {
     const calls: ChatPayload[] = [];
-    await page.route("**/api/chat", async (route) => {
+    await mockHistory(page);
+    await page.route(CHAT_PATTERN, async (route) => {
       const payload = route.request().postDataJSON() as ChatPayload;
       calls.push(payload);
       await route.fulfill({
@@ -222,38 +308,26 @@ test.describe("Chat widget", () => {
     }
 
     expect(calls).toHaveLength(6);
-    expect(calls[0].history).toEqual([]);
     for (const call of calls) {
-      expect((call.history ?? []).length).toBeLessThanOrEqual(9);
-      for (const entry of call.history ?? []) {
-        expect(Object.keys(entry).sort()).toEqual(["content", "role"]);
-      }
+      expect(Object.keys(call).sort()).toEqual(["locale", "message"]);
     }
-    expect(calls[5].message).toBe("Câu hỏi 6");
-    expect(calls[5].history).toHaveLength(9);
-    expect(calls[5].history?.[0]).toEqual({ role: "assistant", content: "Trả lời cho Câu hỏi 1" });
-    expect(calls[5].history?.[1]).toEqual({ role: "user", content: "Câu hỏi 2" });
-    expect(calls[5].history?.[8]).toEqual({ role: "assistant", content: "Trả lời cho Câu hỏi 5" });
-
-    const stored = JSON.parse(
-      (await page.evaluate((key) => localStorage.getItem(key), CHAT_STORAGE_KEY)) ?? "[]",
-    ) as { role: string; content: string }[];
-    expect(stored).toHaveLength(12);
-    expect(stored[0]).toMatchObject({ role: "user", content: "Câu hỏi 1" });
-    expect(stored[1]).toMatchObject({ role: "assistant", content: "Trả lời cho Câu hỏi 1" });
-    expect(stored[10]).toMatchObject({ role: "user", content: "Câu hỏi 6" });
-    expect(stored[11]).toMatchObject({ role: "assistant", content: "Trả lời cho Câu hỏi 6" });
+    await expect(dialog.getByText("Câu hỏi 1", { exact: true })).toBeVisible();
+    await expect(dialog.getByText("Trả lời cho Câu hỏi 1", { exact: true })).toBeVisible();
+    await expect(dialog.getByText("Câu hỏi 6", { exact: true })).toBeVisible();
+    await expect(dialog.getByText("Trả lời cho Câu hỏi 6", { exact: true })).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem("rjp:chat:v1"))).toBeNull();
   });
 
   test("shows error, retries without duplicating the user message and badges unread replies", async ({
     page,
   }) => {
+    await mockHistory(page);
     let attempts = 0;
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    await page.route("**/api/chat", async (route) => {
+    await page.route(CHAT_PATTERN, async (route) => {
       attempts += 1;
       if (attempts === 1) {
         await route.fulfill({
@@ -331,12 +405,13 @@ test.describe("Chat widget", () => {
     await expect(dialog.getByText(/Có việc Java Developer/)).toBeVisible();
     const citation = dialog.getByRole("link", { name: CITATION.title });
     await expect(citation).toHaveAttribute("href", `/en${CITATION.url}`);
-    expect(calls[0].locale).toBe("en");
+    expect(calls[0]).toEqual({ message: "Find Java jobs", locale: "en" });
     await expect(dialog.getByRole("button", { name: "Minimize" })).toBeVisible();
   });
 
   test("renders bold, bullets and internal links from assistant answers safely", async ({ page }) => {
-    await page.route("**/api/chat", async (route) => {
+    await mockHistory(page);
+    await page.route(CHAT_PATTERN, async (route) => {
       await route.fulfill({
         status: 200,
         contentType: "application/json",

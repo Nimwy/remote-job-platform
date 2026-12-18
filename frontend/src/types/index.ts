@@ -119,18 +119,23 @@ export interface ChatHistoryMessage {
   role: "user" | "assistant";
   content: string;
   citations?: ChatCitation[];
+  created_at?: string;
+}
+
+export interface ChatHistoryResponse {
+  messages: ChatHistoryMessage[];
 }
 
 export interface ChatRequestPayload {
   message: string;
   locale?: string;
-  history?: ChatHistoryMessage[];
 }
 
 export interface ChatResponse {
   answer: string;
   citations: ChatCitation[];
   degraded: boolean;
+  conversation_id?: string | null;
 }
 
 export type ChatProvider = "ollama" | "openai" | "deepseek" | "gemini" | "custom";

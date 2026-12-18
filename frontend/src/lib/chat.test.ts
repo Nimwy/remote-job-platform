@@ -1,88 +1,57 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  CHAT_MAX_HISTORY,
-  isChatHiddenPath,
-  parseStoredMessages,
-  toHistoryPayload,
-  trimMessages,
-  type ChatMessageItem,
-} from "./chat";
+import type { ChatHistoryMessage } from "@/types";
 
-function messages(count: number): ChatMessageItem[] {
-  return Array.from({ length: count }, (_, index) => ({
-    id: `m-${index}`,
-    role: index % 2 === 0 ? "user" : "assistant",
-    content: `message ${index}`,
-  }));
-}
+import { isChatHiddenPath, mapHistoryMessages } from "./chat";
 
-describe("chat persistence helpers", () => {
-  it("keeps only the last 9 messages for the request payload", () => {
-    const trimmed = trimMessages(messages(12));
-    expect(trimmed).toHaveLength(CHAT_MAX_HISTORY);
-    expect(trimmed[0].content).toBe("message 3");
-    expect(trimmed[trimmed.length - 1].content).toBe("message 11");
-  });
-
-  it("keeps all stored messages beyond 9 when parsing", () => {
-    const stored = messages(15).map((message) => ({
-      id: message.id,
-      role: message.role,
-      content: message.content,
-    }));
-    const parsed = parseStoredMessages(JSON.stringify(stored));
-    expect(parsed).toHaveLength(15);
-    expect(parsed[0].content).toBe("message 0");
-    expect(parsed[14].content).toBe("message 14");
-  });
-
-  it("parses valid history and drops invalid entries", () => {
-    const parsed = parseStoredMessages(
-      JSON.stringify([
-        { id: "a", role: "user", content: "hello" },
-        { id: "b", role: "system", content: "ignore" },
-        { id: "c", role: "assistant", content: "" },
-        { role: "assistant", content: "hi", citations: [{ id: 1, title: "Job", url: "/jobs/job-1" }] },
-      ]),
-    );
-    expect(parsed).toHaveLength(2);
-    expect(parsed[0].content).toBe("hello");
-    expect(parsed[1].citations).toEqual([{ id: 1, title: "Job", url: "/jobs/job-1" }]);
-  });
-
-  it("returns empty for corrupt storage", () => {
-    expect(parseStoredMessages("{not-json")).toEqual([]);
-    expect(parseStoredMessages(null)).toEqual([]);
-  });
-
-  it("builds history payload capped at 9 messages without citations", () => {
-    const payload = toHistoryPayload(messages(11));
-    expect(payload).toHaveLength(9);
-    expect(payload[0]).toEqual({ role: "user", content: "message 2" });
-    expect(payload[0]).not.toHaveProperty("id");
-    expect(payload[0]).not.toHaveProperty("citations");
-  });
-
-  it("includes assistant citations in history payload and caps them at 5", () => {
-    const items: ChatMessageItem[] = [
-      { id: "u1", role: "user", content: "Tìm Java" },
+describe("chat helpers", () => {
+  it("maps stored history messages from DB into UI items", () => {
+    const stored: ChatHistoryMessage[] = [
+      { role: "user", content: "Tìm Java" },
       {
-        id: "a1",
         role: "assistant",
         content: "Có job Java",
-        citations: Array.from({ length: 7 }, (_, index) => ({
-          id: index + 1,
-          title: `Job ${index + 1}`,
-          url: `/jobs/job-${index + 1}`,
-        })),
+        citations: [{ id: 1, title: "Java Developer", url: "/jobs/java-developer-1" }],
+        created_at: "2026-12-18T03:00:00Z",
       },
     ];
-    const payload = toHistoryPayload(items);
-    expect(payload[0]).toEqual({ role: "user", content: "Tìm Java" });
-    expect(payload[1].role).toBe("assistant");
-    expect(payload[1].citations).toHaveLength(5);
-    expect(payload[1].citations?.[0]).toEqual({ id: 1, title: "Job 1", url: "/jobs/job-1" });
+    const items = mapHistoryMessages(stored);
+    expect(items).toHaveLength(2);
+    expect(items[0]).toMatchObject({ role: "user", content: "Tìm Java" });
+    expect(items[0].citations).toBeUndefined();
+    expect(items[1]).toMatchObject({ role: "assistant", content: "Có job Java" });
+    expect(items[1].citations).toEqual([
+      { id: 1, title: "Java Developer", url: "/jobs/java-developer-1" },
+    ]);
+    expect(items[0].id).toBeTruthy();
+    expect(items[1].id).toBeTruthy();
+    expect(items[0].id).not.toBe(items[1].id);
+  });
+
+  it("drops invalid history entries and citations", () => {
+    const stored = [
+      { role: "user", content: "hello" },
+      { role: "system", content: "ignore" },
+      { role: "assistant", content: "" },
+      {
+        role: "assistant",
+        content: "hi",
+        citations: [
+          { id: 1, title: "Job", url: "/jobs/job-1" },
+          { id: "bad", title: "Bad", url: "/jobs/bad" },
+          null,
+        ],
+      },
+    ] as unknown as ChatHistoryMessage[];
+    const items = mapHistoryMessages(stored);
+    expect(items).toHaveLength(2);
+    expect(items[0].content).toBe("hello");
+    expect(items[1].citations).toEqual([{ id: 1, title: "Job", url: "/jobs/job-1" }]);
+  });
+
+  it("returns empty for missing or invalid history payload", () => {
+    expect(mapHistoryMessages(undefined)).toEqual([]);
+    expect(mapHistoryMessages(null)).toEqual([]);
   });
 
   it("hides on private and auth routes", () => {

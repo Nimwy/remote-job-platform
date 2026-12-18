@@ -12,10 +12,11 @@ import { isChatHiddenPath } from "@/lib/chat";
 export function ChatWidget() {
   const pathname = usePathname();
   const locale = useLocale();
-  const { messages, pending, error, send, retry } = useChat(locale);
+  const { messages, loaded, pending, error, send, retry } = useChat(locale);
   const [open, setOpen] = useState(false);
   const [unread, setUnread] = useState(0);
   const previousCount = useRef(0);
+  const initialized = useRef(false);
 
   const hidden = isChatHiddenPath(pathname);
 
@@ -33,15 +34,23 @@ export function ChatWidget() {
   }, [open]);
 
   useEffect(() => {
+    if (!loaded) {
+      return;
+    }
     const previous = previousCount.current;
     previousCount.current = messages.length;
+    if (!initialized.current) {
+      // Lần đầu tải lịch sử từ DB không tính là tin chưa đọc.
+      initialized.current = true;
+      return;
+    }
     if (!open && messages.length > previous) {
       const last = messages[messages.length - 1];
       if (last?.role === "assistant") {
         setUnread((count) => count + 1);
       }
     }
-  }, [messages, open]);
+  }, [messages, open, loaded]);
 
   const toggleOpen = useCallback(() => {
     setOpen((current) => {
