@@ -10,6 +10,7 @@ export type ChatMessageItem = {
   role: ChatRole;
   content: string;
   citations?: ChatCitation[];
+  streaming?: boolean;
 };
 
 export function createMessageId(): string {

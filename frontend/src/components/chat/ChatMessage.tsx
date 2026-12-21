@@ -111,8 +111,14 @@ export function ChatMessage({ message }: { message: ChatMessageItem }) {
         {isUser ? (
           <p className="whitespace-pre-wrap break-words">{message.content}</p>
         ) : (
-          <div className="break-words">
+          <div className="break-words" aria-busy={message.streaming ? true : undefined}>
             <ChatAnswerText text={message.content} />
+            {message.streaming ? (
+              <span
+                aria-hidden="true"
+                className="ml-0.5 inline-block h-3.5 w-1.5 animate-pulse rounded-sm bg-primary align-middle"
+              />
+            ) : null}
           </div>
         )}
       </div>

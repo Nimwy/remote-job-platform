@@ -123,16 +123,22 @@ Deploy VPS/native tạm dừng theo phạm vi hiện tại.
     từ DB khi widget mount; `POST /api/chat` chỉ `{message, locale}`; backend lấy tối đa 9 message gần nhất từ DB;
     giới hạn `CHAT_MAX_CONVERSATION_MESSAGES=100` (clamp 2–100), đủ giới hạn tự rotate conversation mới; lưu trace metadata
     (mode/provider/model/profile/degraded/latency/system_prompt/tool_trace/request_meta)
+  - **SSE streaming**: `POST /api/chat/stream` (`SseEmitter`) phát `meta/status/delta/replace/done/error`,
+    heartbeat + timeout config, `StreamingChatProvider` parse SSE OpenAI-compatible/Ollama (`stream: true`),
+    RAG stream token thật + guardrail `replace` cuối, deterministic phát ngay, tool calling ngoài status rồi final answer,
+    client disconnect không lưu partial, `request_meta.streamed=true`; frontend SSE parser/fetch stream/useChat/UI trạng thái
+    “Đang suy nghĩ…” + con trỏ streaming, i18n vi/en; giữ `POST /api/chat` JSON tương thích ngược
   - **Admin chat history API + UI**: `/api/admin/chat-conversations` (list filter/pagination, detail, cascade delete,
     JWT ADMIN) + trang `/vi/admin/chat-history` (list/filter, detail timeline, System prompt copy, Tool trace,
     Request meta, nút xoá), i18n vi/en
   - Seed 20 job demo idempotent (`scripts/seed-demo-jobs.sh`)
   - Playwright e2e (33 test, gồm chat mock DB history + admin chat history + company page + admin-ai có toggle tool calling),
-    frontend unit (70 test) + build, backend job-service (247 test) + auth-service (64 test): validation, rate limit,
+    frontend unit (76 test) + build, backend job-service (263 test) + auth-service (64 test): validation, rate limit,
     retrieval/comparison, query planner multi-filter/company/count/stats/salary stats/sort/top-N/relaxation/detail,
     deterministic ranking/list, follow-up citations tới 10, prompt profiles + guardrails, tool calling
     loop/allowlist/executor/provider HTTP protocol/toggle/fallback + mock HTTP server, DB chat history/cookie/rotation/
-    Admin chat history API, hiển thị hình thức thay vì địa điểm Remote, crypto/priority/Admin AI settings API;
+    SSE streaming parser/controller/provider/service + mock HTTP stream, Admin chat history API, hiển thị hình thức thay vì
+    địa điểm Remote, crypto/priority/Admin AI settings API;
     kiểm chứng Ollama thật 14 kịch bản `/api/chat` (HTTP 200, `degraded=false`, guardrail bắt raw_dump/invented_salary)
   - `docs/CHATBOT.md`
 

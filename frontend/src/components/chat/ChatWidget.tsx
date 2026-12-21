@@ -12,7 +12,7 @@ import { isChatHiddenPath } from "@/lib/chat";
 export function ChatWidget() {
   const pathname = usePathname();
   const locale = useLocale();
-  const { messages, loaded, pending, error, send, retry } = useChat(locale);
+  const { messages, loaded, pending, pendingStatus, error, send, retry } = useChat(locale);
   const [open, setOpen] = useState(false);
   const [unread, setUnread] = useState(0);
   const previousCount = useRef(0);
@@ -74,6 +74,7 @@ export function ChatWidget() {
         <ChatPanel
           messages={messages}
           pending={pending}
+          pendingStatus={pendingStatus}
           error={error}
           onSend={send}
           onRetry={retry}

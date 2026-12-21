@@ -272,6 +272,331 @@ public class ChatService {
         }
     }
 
+    public ChatResponse streamChat(ChatRequest request, ChatSession session, ChatStreamSink sink) {
+        long startedNanos = System.nanoTime();
+        ChatSession activeSession = session == null ? ChatSession.ephemeral() : session;
+        String conversationId = conversationId(activeSession);
+        sink.meta(conversationId);
+
+        String language = ChatLanguageDetector.detect(request.message(), request.locale());
+        List<Message> history = buildHistory(activeSession, request.message());
+        int storedHistoryCount = activeSession.history().size();
+
+        ResolvedChatSettings resolved = resolveSettings();
+        ChatProviderConfig providerConfig = resolved.config();
+        String activeProvider = providerConfig != null
+                ? providerConfig.provider()
+                : properties.getProvider();
+        PromptProfile profile = promptBuilder.profileForProvider(activeProvider);
+        String traceProvider = providerConfig != null ? providerConfig.provider() : "stub";
+        String traceModel = providerConfig != null ? providerConfig.model() : null;
+        String traceProfile = profile.name();
+
+        boolean followUp = ChatQueryAnalyzer.isFollowUpReference(request.message());
+        boolean comparison = ChatQueryAnalyzer.isComparison(request.message());
+        List<JobContext> jobs = List.of();
+        RetrievalOutcome outcome = null;
+        if (followUp) {
+            try {
+                jobs = resolveReferencedJobs(request, activeSession, properties.getMaxJobs());
+                if (jobs.isEmpty()) {
+                    jobs = retrievalService.retrieveDetailedFromText(
+                            request.message(), properties.getMaxJobs());
+                }
+            } catch (RuntimeException ex) {
+                log.warn("Follow-up job retrieval failed: {}", ex.getMessage());
+            }
+        } else {
+            sink.status("retrieving");
+            try {
+                outcome = retrievalService.retrieveOutcome(request.message(), properties.getMaxJobs());
+                jobs = outcome.jobs();
+            } catch (RuntimeException ex) {
+                log.warn("Job retrieval failed: {}", ex.getMessage());
+            }
+            if (outcome != null && outcome.kind() == RetrievalOutcome.Kind.COUNT) {
+                String answer = countAnswer(language, outcome);
+                Map<String, Object> meta = deterministicMeta(storedHistoryCount);
+                putPlanMeta(meta, outcome.plan());
+                return emitCompleteAnswer(activeSession, request, sink, language, answer,
+                        toCitations(jobs), "COUNT", false, null, traceProvider, traceModel,
+                        traceProfile, List.of(), meta, startedNanos, "deterministic");
+            }
+            if (outcome != null && outcome.kind() == RetrievalOutcome.Kind.STATS) {
+                String answer = statsAnswer(language, outcome);
+                Map<String, Object> meta = deterministicMeta(storedHistoryCount);
+                putPlanMeta(meta, outcome.plan());
+                return emitCompleteAnswer(activeSession, request, sink, language, answer,
+                        List.of(), "STATS", false, null, traceProvider, traceModel,
+                        traceProfile, List.of(), meta, startedNanos, "deterministic");
+            }
+            if (outcome != null
+                    && outcome.kind() == RetrievalOutcome.Kind.SEARCH
+                    && isDeterministicListRequest(request.message(), outcome.plan(), comparison, followUp)) {
+                int target = displayTargetCount(outcome.plan());
+                List<JobContext> displayed = outcome.jobs().stream().limit(target).toList();
+                String answer = listAnswer(language, outcome.plan(), displayed, target,
+                        outcome.relaxedFilters());
+                String mode = outcome.plan().sortMode() == SortMode.NEWEST ? "LIST" : "RANKING";
+                String systemPrompt = promptBuilder.build(
+                        profile,
+                        language,
+                        knowledgeService.knowledge(),
+                        displayed,
+                        null);
+                Map<String, Object> meta = deterministicMeta(storedHistoryCount);
+                putPlanMeta(meta, outcome.plan());
+                putRelaxationMeta(meta, outcome);
+                meta.put("list_answer", true);
+                return emitCompleteAnswer(activeSession, request, sink, language, answer,
+                        toCitations(displayed), mode, false, systemPrompt, traceProvider, traceModel,
+                        traceProfile, List.of(), meta, startedNanos, "deterministic");
+            }
+        }
+
+        List<Citation> citations = toCitations(jobs);
+        List<String> addons = new ArrayList<>();
+        if (comparison) {
+            addons.add(promptBuilder.comparisonAddon(profile, language));
+        }
+        if (followUp) {
+            addons.add(promptBuilder.followUpAddon(profile, language));
+        } else if (outcome != null && outcome.kind() == RetrievalOutcome.Kind.DETAIL) {
+            addons.add(promptBuilder.detailAddon(profile, language));
+        }
+        if (outcome != null && !outcome.relaxedFilters().isEmpty()) {
+            List<String> relaxedLabels = relaxedFilterLabels(
+                    outcome.plan(), outcome.relaxedFilters(), language);
+            addons.add(promptBuilder.relaxationAddon(profile, language, relaxedLabels));
+        }
+        String intentAddon = addons.isEmpty() ? null : String.join("\n\n", addons);
+        String baseSystemPrompt = promptBuilder.build(
+                profile,
+                language,
+                knowledgeService.knowledge(),
+                jobs,
+                intentAddon
+        );
+        ChatProvider provider = providerFactory.providerFor(providerConfig);
+        boolean useTools = provider instanceof ToolCallingChatProvider
+                && providerConfig != null
+                && providerConfig.toolCallingEnabled()
+                && !"ollama".equalsIgnoreCase(String.valueOf(providerConfig.provider()).trim());
+        String normalMode = normalMode(followUp, outcome, comparison);
+        boolean toolFallback = false;
+
+        if (useTools) {
+            List<String> toolAddons = new ArrayList<>(addons);
+            toolAddons.add(promptBuilder.toolCallingAddon(profile, language));
+            String toolPrompt = promptBuilder.build(
+                    profile,
+                    language,
+                    knowledgeService.knowledge(),
+                    jobs,
+                    String.join("\n\n", toolAddons)
+            );
+            sink.status("tools");
+            try {
+                ToolChatResult toolResult = toolCallingService.chat(
+                        (ToolCallingChatProvider) provider, toolPrompt, history);
+                if (sink.isCancelled()) {
+                    log.info("Chat stream cancelled after tool call");
+                    return new ChatResponse("", List.of(), false, conversationId);
+                }
+                List<JobContext> finalJobs = mergeToolJobs(jobs, toolResult);
+                boolean detailContext = followUp
+                        || (outcome != null && outcome.kind() == RetrievalOutcome.Kind.DETAIL)
+                        || toolResult.toolTrace().stream()
+                                .anyMatch(entry -> "get_job_detail".equals(entry.name()));
+                SanitizedAnswer sanitized = sanitizeAnswer(
+                        toolResult.answer(), language, finalJobs, outcome, detailContext);
+                String answer = sanitized.text();
+                String mode = toolResult.toolUsed() ? "TOOL" : normalMode;
+                Map<String, Object> meta = turnMeta(true, toolResult.toolUsed(), false, storedHistoryCount);
+                putIntentMeta(meta, comparison, followUp, outcome);
+                putPlanMeta(meta, outcome != null ? outcome.plan() : null);
+                putRelaxationMeta(meta, outcome);
+                putGuardrailMeta(meta, sanitized);
+                return emitCompleteAnswer(activeSession, request, sink, language, answer,
+                        toCitations(finalJobs), mode, false, toolPrompt, traceProvider, traceModel,
+                        traceProfile, toolResult.toolTrace(), meta, startedNanos, "generating");
+            } catch (RuntimeException ex) {
+                if (sink.isCancelled()) {
+                    log.info("Chat stream cancelled during tool call");
+                    return new ChatResponse("", List.of(), false, conversationId);
+                }
+                log.warn("Tool calling failed; falling back to RAG stream: {}", ex.getMessage());
+                toolFallback = true;
+            }
+        }
+
+        if (provider instanceof StreamingChatProvider streamingProvider) {
+            StringBuilder accumulated = new StringBuilder();
+            sink.status("thinking");
+            try {
+                String rawAnswer = streamingProvider.streamComplete(
+                        baseSystemPrompt,
+                        history,
+                        new StreamingChatProvider.StreamCallbacks() {
+                            @Override
+                            public void onDelta(String text) {
+                                if (sink.isCancelled()) {
+                                    throw new ChatProviderException("Chat stream cancelled");
+                                }
+                                accumulated.append(text);
+                                sink.delta(text);
+                            }
+
+                            @Override
+                            public boolean isCancelled() {
+                                return sink.isCancelled();
+                            }
+                        });
+                if (sink.isCancelled()) {
+                    log.info("Chat stream cancelled by client");
+                    return new ChatResponse("", List.of(), false, conversationId);
+                }
+                boolean detailContext = followUp
+                        || (outcome != null && outcome.kind() == RetrievalOutcome.Kind.DETAIL);
+                String accumulatedText = accumulated.toString();
+                String raw = rawAnswer == null || rawAnswer.isBlank() ? accumulatedText : rawAnswer;
+                SanitizedAnswer sanitized = sanitizeAnswer(
+                        raw, language, jobs, outcome, detailContext);
+                String finalAnswer = sanitized.text();
+                Map<String, Object> meta = turnMeta(
+                        useTools, false, toolFallback, storedHistoryCount);
+                putIntentMeta(meta, comparison, followUp, outcome);
+                putPlanMeta(meta, outcome != null ? outcome.plan() : null);
+                putRelaxationMeta(meta, outcome);
+                putGuardrailMeta(meta, sanitized);
+                meta.put("streamed", true);
+                if (sink.isCancelled()) {
+                    log.info("Chat stream cancelled before final persistence");
+                    return new ChatResponse("", List.of(), false, conversationId);
+                }
+                ChatResponse response = persistAndRespond(
+                        activeSession, request, language, finalAnswer, citations, normalMode,
+                        false, baseSystemPrompt, traceProvider, traceModel, traceProfile,
+                        List.of(), meta, startedNanos);
+                if (!sink.isCancelled()) {
+                    if (accumulatedText.isEmpty()) {
+                        sink.delta(finalAnswer);
+                    } else if (sanitized.reason() != null
+                            || !finalAnswer.equals(accumulatedText.trim())) {
+                        sink.replace(finalAnswer,
+                                sanitized.reason() != null ? sanitized.reason() : "normalized");
+                    }
+                    sink.done(response, normalMode);
+                }
+                return response;
+            } catch (ChatProviderException ex) {
+                if (sink.isCancelled()) {
+                    log.info("Chat stream cancelled during provider error");
+                    return new ChatResponse("", List.of(), false, conversationId);
+                }
+                log.warn("Chat provider failed during stream: {}", ex.getMessage());
+                String fallback = fallbackAnswer(language);
+                Map<String, Object> meta = turnMeta(
+                        useTools, false, toolFallback, storedHistoryCount);
+                putIntentMeta(meta, comparison, followUp, outcome);
+                putPlanMeta(meta, outcome != null ? outcome.plan() : null);
+                putRelaxationMeta(meta, outcome);
+                meta.put("provider_error", true);
+                if (accumulated.length() > 0) {
+                    meta.put("streamed", true);
+                    ChatResponse response = persistAndRespond(
+                            activeSession, request, language, fallback, citations, normalMode,
+                            true, baseSystemPrompt, traceProvider, traceModel, traceProfile,
+                            List.of(), meta, startedNanos);
+                    if (!sink.isCancelled()) {
+                        sink.replace(fallback, "provider_error");
+                        sink.done(response, normalMode);
+                    }
+                    return response;
+                }
+                return emitCompleteAnswer(activeSession, request, sink, language, fallback,
+                        citations, normalMode, true, baseSystemPrompt, traceProvider, traceModel,
+                        traceProfile, List.of(), meta, startedNanos, "generating");
+            }
+        }
+
+        sink.status("thinking");
+        try {
+            String rawAnswer = provider.complete(baseSystemPrompt, history);
+            if (sink.isCancelled()) {
+                log.info("Chat stream cancelled by client");
+                return new ChatResponse("", List.of(), false, conversationId);
+            }
+            boolean detailContext = followUp
+                    || (outcome != null && outcome.kind() == RetrievalOutcome.Kind.DETAIL);
+            SanitizedAnswer sanitized = sanitizeAnswer(
+                    rawAnswer, language, jobs, outcome, detailContext);
+            Map<String, Object> meta = turnMeta(useTools, false, toolFallback, storedHistoryCount);
+            putIntentMeta(meta, comparison, followUp, outcome);
+            putPlanMeta(meta, outcome != null ? outcome.plan() : null);
+            putRelaxationMeta(meta, outcome);
+            putGuardrailMeta(meta, sanitized);
+            return emitCompleteAnswer(activeSession, request, sink, language, sanitized.text(),
+                    citations, normalMode, false, baseSystemPrompt, traceProvider, traceModel,
+                    traceProfile, List.of(), meta, startedNanos, "generating");
+        } catch (ChatProviderException ex) {
+            if (sink.isCancelled()) {
+                log.info("Chat stream cancelled during provider error");
+                return new ChatResponse("", List.of(), false, conversationId);
+            }
+            log.warn("Chat provider failed: {}", ex.getMessage());
+            Map<String, Object> meta = turnMeta(useTools, false, toolFallback, storedHistoryCount);
+            putIntentMeta(meta, comparison, followUp, outcome);
+            putPlanMeta(meta, outcome != null ? outcome.plan() : null);
+            putRelaxationMeta(meta, outcome);
+            meta.put("provider_error", true);
+            return emitCompleteAnswer(activeSession, request, sink, language,
+                    fallbackAnswer(language), citations, normalMode, true, baseSystemPrompt,
+                    traceProvider, traceModel, traceProfile, List.of(), meta, startedNanos,
+                    "generating");
+        }
+    }
+
+    private ChatResponse emitCompleteAnswer(ChatSession activeSession,
+                                            ChatRequest request,
+                                            ChatStreamSink sink,
+                                            String language,
+                                            String answer,
+                                            List<Citation> citations,
+                                            String mode,
+                                            boolean degraded,
+                                            String systemPrompt,
+                                            String provider,
+                                            String model,
+                                            String promptProfile,
+                                            List<ToolTraceEntry> toolTrace,
+                                            Map<String, Object> meta,
+                                            long startedNanos,
+                                            String stage) {
+        String conversationId = conversationId(activeSession);
+        if (sink.isCancelled()) {
+            log.info("Chat stream cancelled before response persistence");
+            return new ChatResponse("", citations == null ? List.of() : citations, degraded, conversationId);
+        }
+        Map<String, Object> streamMeta = new LinkedHashMap<>(meta == null ? Map.of() : meta);
+        streamMeta.put("streamed", true);
+        ChatResponse response = persistAndRespond(
+                activeSession, request, language, answer, citations, mode, degraded,
+                systemPrompt, provider, model, promptProfile, toolTrace, streamMeta, startedNanos);
+        if (!sink.isCancelled()) {
+            sink.status(stage);
+            sink.delta(answer);
+            sink.done(response, mode);
+        }
+        return response;
+    }
+
+    private String conversationId(ChatSession session) {
+        return session != null && session.conversationId() != null
+                ? session.conversationId().toString()
+                : null;
+    }
+
     private ResolvedChatSettings resolveSettings() {
         try {
             return settingsService.resolve();

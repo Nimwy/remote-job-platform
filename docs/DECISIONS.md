@@ -635,3 +635,30 @@
 - **Test chốt**: job-service **247 test**, auth-service **64 test**, frontend unit **70 test** + `npm run build` pass;
   Playwright suite hiện có 33 test (không đổi frontend trong các bước này). Đã dọn 39 conversation test do quá trình
   kiểm chứng tạo ra và dừng stack/Ollama về trạng thái ban đầu.
+
+## D-058 — SSE streaming cho câu trả lời chatbot
+- Thêm `POST /api/chat/stream` trả `text/event-stream` (`SseEmitter`) bên cạnh `POST /api/chat` JSON giữ nguyên tương thích ngược.
+- Event contract: `meta` (conversation_id), `status` (`retrieving/thinking/tools/deterministic/generating`), `delta` (text),
+  `replace` (answer + reason khi guardrail thay nội dung đã stream), `done` (answer/citations/degraded/conversation_id/mode),
+  `error` (code/message/retryable). Heartbeat comment `: ping`; config `CHAT_STREAM_TIMEOUT_MS=120000`,
+  `CHAT_STREAM_HEARTBEAT_MS=10000`; `ChatStreamConfig` dùng virtual-thread executor + scheduler.
+- `StreamingChatProvider` + `OpenAiCompatibleChatProvider.streamComplete`: gửi `stream: true`, parse SSE OpenAI-compatible/Ollama
+  (`delta.content`, bỏ qua `reasoning_content`, `[DONE]`, fallback JSON nếu provider bỏ qua stream, lỗi HTTP/stream, cancellation);
+  không hiển thị chain-of-thought thô. Provider không hỗ trợ stream fallback `complete()` rồi phát một `delta`.
+- `ChatService.streamChat`: deterministic paths phát ngay không gọi LLM; RAG stream từng delta, sanitize sau khi xong và gửi
+  `replace` nếu khác/guardrail; provider lỗi giữa stream → fallback degraded (`replace` nếu đã có delta) + `done`; client disconnect
+  → không lưu partial. Lưu DB một lần sau khi có final answer với `request_meta.streamed=true`; giữ citations/plan/relaxation/
+  guardrail metadata/tool trace như non-stream. Tool calling model ngoài phát status `tools` rồi final answer qua SSE
+  (chưa stream từng token trong tool loop).
+- Guardrail: chấp nhận stream live + `replace` cuối; transient raw delta có thể thấy trước khi bị thay bằng fallback.
+  Frontend gửi `Accept: text/event-stream, application/json` để lỗi validate/rate limit trước SSE vẫn là JSON `422`/`429`.
+- Frontend: `lib/chatStream.ts` parser SSE (chunk cắt, CRLF, multiline data, comment), `services/chat.ts#streamChat` dùng
+  `fetch` + `ReadableStream` (không EventSource vì cần POST body), `useChat` cập nhật status/delta/replace/done, retry xoá
+  partial assistant, abort khi unmount; UI hiển thị “Đang tìm việc/Đang suy nghĩ/Đang tra cứu/Đang tổng hợp/Đang trả lời” +
+  con trỏ streaming. i18n vi/en. Playwright chat mock chuyển sang `/api/chat/stream`.
+- Nginx gateway thêm location `/api/chat/stream` với `proxy_buffering off`, `proxy_cache off`, timeout 130s.
+- Tests: `OpenAiCompatibleChatProviderStreamTest`, `ChatServiceStreamTest`, `ChatControllerStreamIntegrationTest`,
+  `ChatStreamApiIntegrationTest`; frontend `lib/chatStream.test.ts`, `services/chatStream.test.ts`, `hooks/useChat.test.tsx`.
+  Tổng: job-service **263 test**, frontend **76 test** + build pass. Test thật curl `-N` trực tiếp job-service và qua Next proxy OK
+  (`meta → status → delta → done`, UTF-8, validation 422). Lưu ý Ollama Windows không reachable từ WSL trong phiên test
+  (firewall/interface alias) nên provider SSE thật được kiểm chứng qua mock HTTP server + integration test.

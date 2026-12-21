@@ -7,10 +7,12 @@ import { ChatMessage } from "@/components/chat/ChatMessage";
 import { inputClass } from "@/components/ui/Input";
 import { CHAT_MAX_MESSAGE_LENGTH, type ChatMessageItem } from "@/lib/chat";
 import type { ChatError } from "@/hooks/useChat";
+import type { ChatStreamStage } from "@/types";
 
 export function ChatPanel({
   messages,
   pending,
+  pendingStatus,
   error,
   onSend,
   onRetry,
@@ -18,6 +20,7 @@ export function ChatPanel({
 }: {
   messages: ChatMessageItem[];
   pending: boolean;
+  pendingStatus: ChatStreamStage | null;
   error: ChatError | null;
   onSend: (text: string) => boolean;
   onRetry: () => void;
@@ -37,7 +40,7 @@ export function ChatPanel({
     if (node) {
       node.scrollTop = node.scrollHeight;
     }
-  }, [messages, pending, error]);
+  }, [messages, pending, pendingStatus, error]);
 
   function submit() {
     if (pending || !input.trim()) {
@@ -66,6 +69,20 @@ export function ChatPanel({
 
   const suggestions = [t("suggestion1"), t("suggestion2"), t("suggestion3")];
   const errorText = error?.rateLimited ? t("rateLimited") : t("error");
+  const lastMessage = messages.length > 0 ? messages[messages.length - 1] : null;
+  const hasStreamingBubble = pending && lastMessage?.role === "assistant" && lastMessage.streaming === true;
+  const statusText =
+    pendingStatus === "retrieving"
+      ? t("statusRetrieving")
+      : pendingStatus === "thinking"
+        ? t("statusThinking")
+        : pendingStatus === "tools"
+          ? t("statusTools")
+          : pendingStatus === "deterministic"
+            ? t("statusDeterministic")
+            : pendingStatus === "generating"
+              ? t("statusGenerating")
+              : t("thinking");
 
   return (
     <section
@@ -122,16 +139,19 @@ export function ChatPanel({
           messages.map((message) => <ChatMessage key={message.id} message={message} />)
         )}
 
-        {pending ? (
+        {pending && !hasStreamingBubble ? (
           <div className="flex flex-col items-start">
             <span className="mb-1 px-1 text-label-sm text-secondary">{t("assistantLabel")}</span>
             <div
-              aria-label={t("thinking")}
-              className="flex items-center gap-1.5 rounded-2xl rounded-bl-sm border border-outline-variant bg-surface-container-lowest px-3.5 py-3 shadow-card"
+              aria-label={statusText}
+              className="flex items-center gap-2 rounded-2xl rounded-bl-sm border border-outline-variant bg-surface-container-lowest px-3.5 py-3 text-label-sm text-secondary shadow-card"
             >
-              <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-outline [animation-delay:-0.3s]" />
-              <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-outline [animation-delay:-0.15s]" />
-              <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-outline" />
+              <span className="flex items-center gap-1.5" aria-hidden="true">
+                <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-outline [animation-delay:-0.3s]" />
+                <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-outline [animation-delay:-0.15s]" />
+                <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-outline" />
+              </span>
+              <span>{statusText}</span>
             </div>
           </div>
         ) : null}

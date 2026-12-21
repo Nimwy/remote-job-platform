@@ -33,6 +33,8 @@ Next.js :3000
                                           ├─ ChatRateLimiter (in-memory, 20 req / 5 phút / IP)
                                           ├─ ChatSessionCookieService (cookie rjp_chat_session=<UUID>, HttpOnly, session cookie)
                                           ├─ ChatHistoryService (load history từ DB + save user/assistant + metadata; giới hạn 100 message, tự rotate)
+                                          ├─ ChatSseStream + ChatStreamSink (SSE /api/chat/stream: meta/status/delta/replace/done/error + heartbeat)
+                                          ├─ ChatStreamConfig (virtual-thread executor + heartbeat scheduler)
                                           ├─ ChatLanguageDetector (vi/en theo tin nhắn user)
                                           ├─ ChatQueryAnalyzer (so sánh, follow-up, chuẩn hoá không dấu)
                                           ├─ ChatQueryPlanner (plan deterministic: multi-filter, company, count/stats, sort, detail)
@@ -57,7 +59,7 @@ Thành phần backend trong
 | Thành phần | Vai trò |
 |---|---|
 | `ChatController` | `POST /api/chat` (resolve cookie, set cookie khi conversation mới), `GET /api/chat/history`; lấy client IP cho rate limiter |
-| `ChatService` | Dựng prompt/history từ DB, trả lời deterministic cho ranking/list/count/stats, chọn luồng tool calling (model ngoài + toggle) hay RAG, fallback RAG khi tool lỗi, sanitize/guardrail output, gộp citations, trả degraded khi provider lỗi, ghi trace metadata để lưu DB |
+| `ChatService` | Dựng prompt/history từ DB, trả lời deterministic cho ranking/list/count/stats, hỗ trợ SSE `streamChat` (meta/status/delta/replace/done), chọn luồng tool calling (model ngoài + toggle) hay RAG, fallback RAG khi tool lỗi, sanitize/guardrail output, gộp citations, trả degraded khi provider lỗi, ghi trace metadata để lưu DB |
 | `ChatHistoryService` | Nguồn lưu lịch sử duy nhất: resolve session theo cookie, lưu cặp user+assistant kèm citations/provider/model/prompt/mode/system prompt/tool trace/latency, đọc history cho LLM/public, giới hạn message + rotate hội thoại |
 | `ChatSessionCookieService` | Đọc/ghi cookie phiên `rjp_chat_session=<UUID>` (HttpOnly, SameSite=Lax, session cookie, không JS access) |
 | `AdminChatHistoryService` | Query/delete lịch sử chat cho Admin: filter/pagination, detail parse JSONB, cascade delete |
@@ -72,7 +74,7 @@ Thành phần backend trong
 | `ChatRateLimiter` | Fixed-window in-memory theo IP; vượt ngưỡng trả `429 rate_limit_exceeded` |
 | `ChatSettingsService` / `ChatSettingsCrypto` | Lưu/đọc cấu hình provider trong DB, mã hoá API key AES-256-GCM |
 | `ChatProviderFactory` | Chọn provider từ config DB/env hoặc stub |
-| `OpenAiCompatibleChatProvider` | Gọi `/chat/completions` (Ollama hoặc model OpenAI-compatible) |
+| `OpenAiCompatibleChatProvider` | Gọi `/chat/completions` (Ollama hoặc model OpenAI-compatible); implement thêm `StreamingChatProvider` parse SSE `stream: true` (`delta.content`, bỏ qua reasoning_content, hỗ trợ `[DONE]`/fallback JSON) |
 | `StubChatProvider` | Trả lời cố định khi chatbot chưa được cấu hình |
 
 ## 2. API chat
@@ -120,6 +122,28 @@ Response:
   RAG thường (không gửi tools); nếu RAG cũng lỗi mới trả `degraded: true`.
 - Lỗi validate (message rỗng/quá 2.000 ký tự): `422` với envelope lỗi chuẩn.
 - Vượt rate limit: `429` `rate_limit_exceeded`.
+
+### `POST /api/chat/stream` (SSE)
+
+Request giống `POST /api/chat`. Trả `Content-Type: text/event-stream` với các event:
+
+| Event | Data | Ý nghĩa |
+|---|---|---|
+| `meta` | `{ "conversation_id": "uuid" }` | Bắt đầu stream, conversation hiện tại |
+| `status` | `{ "stage": "retrieving" \| "thinking" \| "tools" \| "deterministic" \| "generating" }` | Trạng thái UI (“Đang tìm việc…”, “Đang suy nghĩ…”, …) |
+| `delta` | `{ "text": "..." }` | Chunk câu trả lời |
+| `replace` | `{ "answer": "...", "reason": "raw_dump" }` | Guardrail thay toàn bộ nội dung đã stream bằng fallback an toàn |
+| `done` | `{ "answer": "...", "citations": [...], "degraded": false, "conversation_id": "...", "mode": "RAG" }` | Kết thúc thành công; `answer` là nội dung authoritative cuối |
+| `error` | `{ "code": "...", "message": "...", "retryable": true }` | Lỗi stream không thể fallback |
+
+- Deterministic ranking/list/count/stats phát `status:deterministic` + `delta` + `done` ngay, không gọi LLM.
+- RAG/Ollama/model ngoài (khi tắt tool calling) stream token thật qua `StreamingChatProvider`; tool calling ngoài phát `status:tools` rồi final answer.
+- Guardrail chạy sau khi stream xong; nếu raw field/URL/lương bịa/`địa điểm Remote`/format dump/tiếng Trung… phát `replace` bằng fallback an toàn (`degraded=false`, lưu `guardrail_fallback`).
+- Provider lỗi giữa stream: có `delta` rồi → `replace` fallback degraded + `done`; chưa có `delta` → `delta` fallback degraded + `done`; lưu DB như non-stream.
+- Client disconnect → huỷ stream, không lưu partial turn. Heartbeat comment `: ping` định kỳ (`CHAT_STREAM_HEARTBEAT_MS`); timeout SSE `CHAT_STREAM_TIMEOUT_MS` mặc định 120s.
+- Validate/rate limit trước khi mở SSE trả JSON `422`/`429`; frontend gửi `Accept: text/event-stream, application/json`.
+- Không stream raw `reasoning_content`/chain-of-thought; chỉ status “thinking” + nội dung câu trả lời cuối.
+- `POST /api/chat` JSON vẫn giữ nguyên để tương thích ngược.
 
 ### `GET /api/chat/history`
 
@@ -315,6 +339,8 @@ Biến môi trường trong `infrastructure/.env` (local, không commit) và `.e
 | `CHAT_TOOL_MAX_ROUNDS` | `2` | `2` | Số vòng thực thi tool tối đa (clamp 1–3; mỗi vòng tối đa 4 call, tổng 8) |
 | `CHAT_MAX_CONVERSATION_MESSAGES` | `100` | `100` | Tối đa message (user+assistant) mỗi hội thoại; clamp cứng 2–100; đủ giới hạn tự rotate hội thoại mới |
 | `CHAT_COOKIE_SECURE` | `false` | `false` | Bật `Secure` cho cookie phiên chat khi chạy HTTPS |
+| `CHAT_STREAM_TIMEOUT_MS` | `120000` | `120000` | Timeout SSE emitter (ms) |
+| `CHAT_STREAM_HEARTBEAT_MS` | `10000` | `10000` | Chu kỳ heartbeat comment `: ping` (ms) |
 
 Thứ tự ưu tiên cấu hình runtime:
 1. DB `chat_settings` có `enabled=true` → dùng provider/model/base URL/API key + `tool_calling_enabled` trong DB.
@@ -611,12 +637,15 @@ xoá cookie tạo phiên mới (không có localStorage/JS cookie), mobile, ti�
 E2E `admin-ai.spec.ts` kiểm tra form/test-before-save/toggle tool calling; `admin-chat-history.spec.ts` kiểm tra
 list/filter/detail (system prompt/tool trace/citations)/delete và error/retry. Bộ Playwright full hiện có 33 test.
 
-Trạng thái test chốt roadmap (2026-12-18): job-service **247 test**, auth-service **64 test**, frontend unit **70 test**
-+ `npm run build` pass. Đã test thật Ollama `qwen2.5:3b` qua **14 kịch bản** `/api/chat` (deterministic ranking/list,
+Trạng thái test chốt roadmap (2026-12-21, sau SSE streaming): job-service **263 test**, auth-service **64 test**,
+frontend unit **76 test** + `npm run build` pass. Đã test thật Ollama `qwen2.5:3b` qua **14 kịch bản** `/api/chat` (deterministic ranking/list,
 top 3/5/10, relaxation, internship unsupported, count, stats salary, company list, RAG, detail, follow-up):
 tất cả HTTP `200`, `degraded=false`; DB trace đủ mode `RANKING/LIST/RAG/COUNT/STATS/DETAIL/FOLLOW_UP`.
 Ollama hay trả field dump hoặc bịa lương từ lượt trước → guardrail bắt đúng (`raw_dump`, `invented_salary`) và trả fallback
 an toàn, giữ relaxation notice/mô tả/yêu cầu/HR contacts.
+- SSE streaming đã test thật bằng curl `-N` trực tiếp job-service và qua Next proxy: event order `meta → status → delta → done`,
+  UTF-8 đúng, validation trả JSON `422`; provider SSE (`stream: true`, chunk cắt, `[DONE]`, lỗi/cancel) test bằng mock HTTP
+  server + integration test `ChatStreamApiIntegrationTest` (delta thường và guardrail `replace`).
 
 ### Kiểm tra tay với Ollama thật
 

@@ -1,5 +1,10 @@
 package com.remotejobplatform.jobservice.chat;
 
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -17,8 +22,10 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
-public class OpenAiCompatibleChatProvider implements ChatProvider, ToolCallingChatProvider {
+public class OpenAiCompatibleChatProvider implements ToolCallingChatProvider, StreamingChatProvider {
 
     private static final Logger log = LoggerFactory.getLogger(OpenAiCompatibleChatProvider.class);
     private static final int MAX_TOKENS = 700;
@@ -26,6 +33,7 @@ public class OpenAiCompatibleChatProvider implements ChatProvider, ToolCallingCh
 
     private final ChatProviderConfig config;
     private final RestClient restClient;
+    private final ObjectMapper objectMapper = JsonMapper.builder().build();
 
     public OpenAiCompatibleChatProvider(ChatProviderConfig config) {
         this.config = config;
@@ -62,6 +70,146 @@ public class OpenAiCompatibleChatProvider implements ChatProvider, ToolCallingCh
             throw new ChatProviderException("LLM trả về câu trả lời rỗng");
         }
         return answer.content().trim();
+    }
+
+    @Override
+    public String streamComplete(String systemPrompt,
+                                 List<Message> history,
+                                 StreamCallbacks callbacks) {
+        List<MessagePayload> messages = new ArrayList<>();
+        messages.add(new MessagePayload("system", systemPrompt));
+        for (Message message : history) {
+            messages.add(new MessagePayload(message.role(), message.content()));
+        }
+        ChatCompletionRequest payload = new ChatCompletionRequest(
+                config.model(),
+                messages,
+                true,
+                0.2,
+                MAX_TOKENS
+        );
+        String result;
+        try {
+            RestClient.RequestBodySpec request = restClient.post()
+                    .uri("/chat/completions")
+                    .contentType(MediaType.APPLICATION_JSON);
+            if (config.apiKey() != null && !config.apiKey().isBlank()) {
+                request = request.header(HttpHeaders.AUTHORIZATION, "Bearer " + config.apiKey());
+            }
+            result = request.body(payload).exchange((req, response) -> {
+                if (!response.getStatusCode().is2xxSuccessful()) {
+                    String errorBody = readLimited(response.getBody(), 2000);
+                    log.warn("Chat provider rejected stream status={} body={}",
+                            response.getStatusCode().value(), errorBody);
+                    throw new ChatProviderException(
+                            "Chat provider trả lỗi HTTP " + response.getStatusCode().value());
+                }
+                return parseStreamingResponse(response.getBody(), callbacks);
+            });
+        } catch (ChatProviderException ex) {
+            throw ex;
+        } catch (RuntimeException ex) {
+            log.warn("Chat provider stream failed: {}", ex.getMessage());
+            throw new ChatProviderException("Không kết nối được tới chat provider", ex);
+        }
+        if (result == null || result.isBlank()) {
+            throw new ChatProviderException("LLM trả về câu trả lời rỗng");
+        }
+        return result.trim();
+    }
+
+    private String parseStreamingResponse(InputStream body, StreamCallbacks callbacks) throws IOException {
+        StringBuilder answer = new StringBuilder();
+        boolean sawDataEvent = false;
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(body, StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (callbacks.isCancelled()) {
+                    throw new ChatProviderException("Chat stream cancelled");
+                }
+                if (line.isBlank() || line.startsWith(":")) {
+                    continue;
+                }
+                if (!line.startsWith("data:")) {
+                    if (!sawDataEvent && line.trim().startsWith("{")) {
+                        return parseNonStreamingFallback(line, callbacks);
+                    }
+                    continue;
+                }
+                sawDataEvent = true;
+                String data = line.substring("data:".length()).trim();
+                if (data.isEmpty()) {
+                    continue;
+                }
+                if ("[DONE]".equals(data)) {
+                    break;
+                }
+                JsonNode root;
+                try {
+                    root = objectMapper.readTree(data);
+                } catch (RuntimeException ex) {
+                    throw new ChatProviderException("Không đọc được stream từ chat provider", ex);
+                }
+                if (root == null) {
+                    continue;
+                }
+                JsonNode error = root.get("error");
+                if (error != null && !error.isNull()) {
+                    String message = error.isTextual() ? error.asText() : error.toString();
+                    throw new ChatProviderException("Chat provider stream error: " + message);
+                }
+                JsonNode choices = root.get("choices");
+                if (choices == null || !choices.isArray() || choices.isEmpty()) {
+                    continue;
+                }
+                JsonNode choice = choices.get(0);
+                JsonNode content = choice.path("delta").path("content");
+                if (!content.isTextual()) {
+                    content = choice.path("message").path("content");
+                }
+                if (content.isTextual()) {
+                    String text = content.asText();
+                    if (!text.isEmpty()) {
+                        answer.append(text);
+                        callbacks.onDelta(text);
+                    }
+                }
+            }
+        }
+        return answer.toString();
+    }
+
+    private String parseNonStreamingFallback(String line, StreamCallbacks callbacks) {
+        try {
+            JsonNode root = objectMapper.readTree(line);
+            JsonNode choices = root == null ? null : root.get("choices");
+            if (choices == null || !choices.isArray() || choices.isEmpty()) {
+                return "";
+            }
+            JsonNode content = choices.get(0).path("message").path("content");
+            if (!content.isTextual()) {
+                return "";
+            }
+            String text = content.asText();
+            if (!text.isEmpty()) {
+                callbacks.onDelta(text);
+            }
+            return text;
+        } catch (RuntimeException ex) {
+            throw new ChatProviderException("Không đọc được phản hồi từ chat provider", ex);
+        }
+    }
+
+    private String readLimited(InputStream body, int maxBytes) {
+        if (body == null) {
+            return "";
+        }
+        try (InputStream stream = body) {
+            return new String(stream.readNBytes(maxBytes), StandardCharsets.UTF_8);
+        } catch (IOException ex) {
+            return "";
+        }
     }
 
     @Override

@@ -20,6 +20,8 @@ public class ChatProperties {
     private boolean toolCallingEnabled = true;
     private int toolMaxRounds = 2;
     private int maxConversationMessages = 100;
+    private int streamTimeoutMs = 120000;
+    private int streamHeartbeatMs = 10000;
 
     public boolean isEnabled() {
         return enabled;
@@ -123,5 +125,21 @@ public class ChatProperties {
 
     public void setMaxConversationMessages(int maxConversationMessages) {
         this.maxConversationMessages = maxConversationMessages;
+    }
+
+    public int getStreamTimeoutMs() {
+        return streamTimeoutMs;
+    }
+
+    public void setStreamTimeoutMs(int streamTimeoutMs) {
+        this.streamTimeoutMs = streamTimeoutMs;
+    }
+
+    public int getStreamHeartbeatMs() {
+        return streamHeartbeatMs;
+    }
+
+    public void setStreamHeartbeatMs(int streamHeartbeatMs) {
+        this.streamHeartbeatMs = streamHeartbeatMs;
     }
 }

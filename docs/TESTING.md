@@ -316,7 +316,18 @@ cd services/job-service && ./mvnw test
   PUT test-before-save, lưu key mã hoá + mask, giữ key cũ cùng provider, đổi provider thiếu key bị chặn,
   Ollama lưu không cần key, toggle tool calling, DELETE reset.
 - Test key `CHAT_SETTINGS_ENC_KEY` cho integration test được inject trong `AbstractIntegrationTest`.
-- Tổng backend job-service hiện tại: **247 tests**; auth-service: **64 tests**; frontend unit: **70 tests** + `npm run build`.
+- `ChatControllerStreamIntegrationTest`: `POST /api/chat/stream` header/event order SSE, cookie/persistence,
+  deterministic count + RAG non-stream fallback provider, validation 422 JSON, metadata `streamed=true`, history sau stream.
+- `ChatStreamApiIntegrationTest`: mock HTTP server SSE thật qua `OpenAiCompatibleChatProvider.streamComplete`,
+  stream delta tiến trình, guardrail `replace` raw_dump ở cuối stream, persist final answer + `guardrail_fallback`.
+- `ChatServiceStreamTest`: deterministic stream không gọi provider, RAG delta chunks, guardrail replace, provider lỗi
+  trước/sau delta (fallback degraded), client cancel không persist, tool calling status + final answer.
+- `OpenAiCompatibleChatProviderStreamTest`: parse `data:`/`[DONE]`, bỏ qua `reasoning_content`, fallback JSON,
+  HTTP error/empty stream, cancellation.
+- Frontend: `lib/chatStream.test.ts` (SSE parser chunk/CRLF/multiline), `services/chatStream.test.ts` (streamChat handlers +
+  ApiError/error event), `hooks/useChat.test.tsx` (status/delta/replace/done + retry không nhân đôi user), Playwright
+  `chat.spec.ts` mock `/api/chat/stream` + test replace fallback.
+- Tổng backend job-service hiện tại: **263 tests**; auth-service: **64 tests**; frontend unit: **76 tests** + `npm run build`.
 
 ### Kiểm chứng Ollama thật (chốt mở rộng planner — 2026-12-18)
 
@@ -330,4 +341,7 @@ cd services/job-service && ./mvnw test
 - `qwen2.5:3b` thực tế hay copy field-label format hoặc lấy lương từ lượt trước → guardrail trả fallback an toàn,
   lưu `guardrail_fallback=raw_dump|invented_salary`; fallback giữ relaxation notice, mô tả/yêu cầu và HR contacts.
 - Đã xoá 39 conversation test do quá trình kiểm chứng tạo và dừng stack/Ollama sau khi test.
+- SSE streaming (2026-12-21): đã test `curl -N` trực tiếp job-service và qua Next proxy, event order/UTF-8/validation 422 OK;
+  provider SSE thật test bằng mock HTTP server `ChatStreamApiIntegrationTest`; Ollama Windows không reachable từ WSL trong phiên
+  test này nên chưa chạy RAG stream với Ollama thật.
 - Giới hạn: chưa test tool calling bằng API key OpenAI/DeepSeek/Gemini thật; mới test mock HTTP server + unit/integration.

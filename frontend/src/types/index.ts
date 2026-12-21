@@ -138,6 +138,21 @@ export interface ChatResponse {
   conversation_id?: string | null;
 }
 
+export type ChatStreamStage =
+  | "retrieving"
+  | "thinking"
+  | "tools"
+  | "deterministic"
+  | "generating";
+
+export interface ChatStreamDonePayload {
+  answer: string;
+  citations: ChatCitation[];
+  degraded: boolean;
+  conversation_id?: string | null;
+  mode?: string | null;
+}
+
 export type ChatProvider = "ollama" | "openai" | "deepseek" | "gemini" | "custom";
 
 export type ChatSettingsSource = "db" | "env" | "stub";

@@ -3,7 +3,33 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 const CITATION = { id: 6, title: "Java Developer", url: "/jobs/java-developer-6" };
 const ANSWER = "Có việc Java Developer tại Test Corp, lương 1000-2000 USD.";
 const CHAT_HISTORY_PATTERN = /\/api\/chat\/history(?:\?.*)?$/;
-const CHAT_PATTERN = /\/api\/chat(?:\?.*)?$/;
+const CHAT_STREAM_PATTERN = /\/api\/chat\/stream(?:\?.*)?$/;
+
+function sseEvent(event: string, data: unknown) {
+  return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+}
+
+function sseAnswer(answer: string, citations: typeof CITATION[] = [CITATION]) {
+  return [
+    sseEvent("meta", { conversation_id: "e2e" }),
+    sseEvent("status", { stage: "thinking" }),
+    sseEvent("delta", { text: answer }),
+    sseEvent("done", {
+      answer,
+      citations,
+      degraded: false,
+      conversation_id: "e2e",
+      mode: "RAG",
+    }),
+  ].join("");
+}
+
+function sseHeaders(extra: Record<string, string> = {}) {
+  return {
+    "content-type": "text/event-stream;charset=UTF-8",
+    ...extra,
+  };
+}
 
 type StoredChatMessage = {
   role: "user" | "assistant";
@@ -43,12 +69,12 @@ async function mockChat(
   history: StoredChatMessage[] = [],
 ) {
   await mockHistory(page, history);
-  await page.route(CHAT_PATTERN, async (route) => {
+  await page.route(CHAT_STREAM_PATTERN, async (route) => {
     calls.push(route.request().postDataJSON() as ChatPayload);
     await route.fulfill({
       status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ answer: ANSWER, citations: [CITATION], degraded: false }),
+      headers: sseHeaders(),
+      body: sseAnswer(ANSWER),
     });
   });
 }
@@ -101,13 +127,13 @@ test.describe("Chat widget", () => {
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    await page.route(CHAT_PATTERN, async (route) => {
+    await page.route(CHAT_STREAM_PATTERN, async (route) => {
       calls.push(route.request().postDataJSON() as ChatPayload);
       await gate;
       await route.fulfill({
         status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ answer: ANSWER, citations: [CITATION], degraded: false }),
+        headers: sseHeaders(),
+        body: sseAnswer(ANSWER),
       });
     });
 
@@ -159,18 +185,14 @@ test.describe("Chat widget", () => {
   test("does not send client history for follow-up questions", async ({ page }) => {
     const calls: ChatPayload[] = [];
     await mockHistory(page);
-    await page.route(CHAT_PATTERN, async (route) => {
+    await page.route(CHAT_STREAM_PATTERN, async (route) => {
       const payload = route.request().postDataJSON() as ChatPayload;
       calls.push(payload);
       const followUp = payload.message === "job đó yêu cầu gì?";
       await route.fulfill({
         status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          answer: followUp ? "Yêu cầu: 3 năm Java." : ANSWER,
-          citations: [CITATION],
-          degraded: false,
-        }),
+        headers: sseHeaders(),
+        body: sseAnswer(followUp ? "Yêu cầu: 3 năm Java." : ANSWER),
       });
     });
 
@@ -228,7 +250,7 @@ test.describe("Chat widget", () => {
         body: JSON.stringify({ messages }),
       });
     });
-    await context.route(CHAT_PATTERN, async (route) => {
+    await context.route(CHAT_STREAM_PATTERN, async (route) => {
       postRequests += 1;
       const payload = route.request().postDataJSON() as ChatPayload;
       serverMessages = [
@@ -238,11 +260,10 @@ test.describe("Chat widget", () => {
       ];
       await route.fulfill({
         status: 200,
-        contentType: "application/json",
-        headers: {
+        headers: sseHeaders({
           "set-cookie": `rjp_chat_session=${sessionCookie}; HttpOnly; Path=/; SameSite=Lax`,
-        },
-        body: JSON.stringify({ answer: ANSWER, citations: [CITATION], degraded: false }),
+        }),
+        body: sseAnswer(ANSWER),
       });
     });
 
@@ -284,17 +305,13 @@ test.describe("Chat widget", () => {
   test("keeps the full conversation in UI without sending history payloads", async ({ page }) => {
     const calls: ChatPayload[] = [];
     await mockHistory(page);
-    await page.route(CHAT_PATTERN, async (route) => {
+    await page.route(CHAT_STREAM_PATTERN, async (route) => {
       const payload = route.request().postDataJSON() as ChatPayload;
       calls.push(payload);
       await route.fulfill({
         status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          answer: `Trả lời cho ${payload.message}`,
-          citations: [],
-          degraded: false,
-        }),
+        headers: sseHeaders(),
+        body: sseAnswer(`Trả lời cho ${payload.message}`, []),
       });
     });
 
@@ -327,7 +344,7 @@ test.describe("Chat widget", () => {
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    await page.route(CHAT_PATTERN, async (route) => {
+    await page.route(CHAT_STREAM_PATTERN, async (route) => {
       attempts += 1;
       if (attempts === 1) {
         await route.fulfill({
@@ -340,8 +357,8 @@ test.describe("Chat widget", () => {
       await gate;
       await route.fulfill({
         status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ answer: ANSWER, citations: [CITATION], degraded: false }),
+        headers: sseHeaders(),
+        body: sseAnswer(ANSWER),
       });
     });
 
@@ -409,17 +426,43 @@ test.describe("Chat widget", () => {
     await expect(dialog.getByRole("button", { name: "Minimize" })).toBeVisible();
   });
 
+  test("replaces unsafe streamed delta with safe final answer", async ({ page }) => {
+    await mockHistory(page);
+    await page.route(CHAT_STREAM_PATTERN, async (route) => {
+      const body = [
+        sseEvent("meta", { conversation_id: "e2e" }),
+        sseEvent("status", { stage: "thinking" }),
+        sseEvent("delta", { text: "Công ty: Test Job\nLương: 1000 - 2000 USD" }),
+        sseEvent("replace", { answer: ANSWER, reason: "raw_dump" }),
+        sseEvent("done", {
+          answer: ANSWER,
+          citations: [CITATION],
+          degraded: false,
+          conversation_id: "e2e",
+          mode: "RAG",
+        }),
+      ].join("");
+      await route.fulfill({ status: 200, headers: sseHeaders(), body });
+    });
+
+    await page.goto("/vi");
+    const dialog = await openChat(page);
+    await sendMessage(dialog, "Tìm Java");
+    await expect(dialog.getByText(ANSWER)).toBeVisible();
+    await expect(dialog.getByText(/Công ty: Test Job/)).toHaveCount(0);
+    await expect(dialog.getByRole("link", { name: CITATION.title })).toBeVisible();
+  });
+
   test("renders bold, bullets and internal links from assistant answers safely", async ({ page }) => {
     await mockHistory(page);
-    await page.route(CHAT_PATTERN, async (route) => {
+    await page.route(CHAT_STREAM_PATTERN, async (route) => {
       await route.fulfill({
         status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          answer: "**Ưu tiên**\n- [Java Developer](/jobs/java-developer-6)\n- <script>alert(1)</script>",
-          citations: [],
-          degraded: false,
-        }),
+        headers: sseHeaders(),
+        body: sseAnswer(
+          "**Ưu tiên**\n- [Java Developer](/jobs/java-developer-6)\n- <script>alert(1)</script>",
+          [],
+        ),
       });
     });
 
