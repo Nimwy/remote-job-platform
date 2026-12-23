@@ -6,6 +6,11 @@ COPY package.json package-lock.json ./
 RUN npm ci
 
 COPY . .
+# Next rewrites (/api/**) được bake lúc build; mặc định trỏ service name trong Docker network.
+ARG JOB_API_URL=http://job-service:8080
+ARG AUTH_API_URL=http://auth-service:8081
+ENV JOB_API_URL=${JOB_API_URL}
+ENV AUTH_API_URL=${AUTH_API_URL}
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV NEXT_STANDALONE=1
 RUN npm run build

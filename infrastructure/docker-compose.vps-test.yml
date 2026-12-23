@@ -1,0 +1,76 @@
+# Override cho VPS test 1 GB / 1 CPU: dùng cùng docker-compose.prod.yml.
+# Chỉ start: db, auth-service, job-service, frontend.
+# Không start gateway/certbot/observability; host Nginx + Certbot đã có sẵn đảm nhiệm TLS/reverse proxy.
+#
+# Chạy:
+#   docker compose -f docker-compose.prod.yml -f docker-compose.vps-test.yml \
+#     --env-file .env.vps-test up -d db auth-service job-service frontend
+#
+# Lưu ý: đây là cấu hình TEST; restart "no" để tránh restart loop khi đang tinh chỉnh RAM.
+
+x-test-logging: &test-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  db:
+    restart: "no"
+    mem_limit: 160m
+    command:
+      - postgres
+      - -c
+      - shared_buffers=32MB
+      - -c
+      - work_mem=2MB
+      - -c
+      - maintenance_work_mem=32MB
+      - -c
+      - max_connections=30
+    logging: *test-logging
+
+  auth-service:
+    restart: "no"
+    mem_limit: 384m
+    ports:
+      - "127.0.0.1:8081:8081"
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xms32m -Xmx128m -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=32m -XX:+UseSerialGC -XX:ActiveProcessorCount=1 -Xss512k"
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "4"
+      SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE: "1"
+      SERVER_TOMCAT_THREADS_MAX: "10"
+      SERVER_TOMCAT_THREADS_MIN_SPARE: "2"
+      SERVER_TOMCAT_ACCEPT_COUNT: "20"
+      SERVER_TOMCAT_MAX_CONNECTIONS: "100"
+      SPRINGDOC_API_DOCS_ENABLED: "false"
+      SPRINGDOC_SWAGGER_UI_ENABLED: "false"
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: "health,info"
+    logging: *test-logging
+
+  job-service:
+    restart: "no"
+    mem_limit: 384m
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xms32m -Xmx128m -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=32m -XX:+UseSerialGC -XX:ActiveProcessorCount=1 -Xss512k"
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "4"
+      SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE: "1"
+      SERVER_TOMCAT_THREADS_MAX: "10"
+      SERVER_TOMCAT_THREADS_MIN_SPARE: "2"
+      SERVER_TOMCAT_ACCEPT_COUNT: "20"
+      SERVER_TOMCAT_MAX_CONNECTIONS: "100"
+      SPRINGDOC_API_DOCS_ENABLED: "false"
+      SPRINGDOC_SWAGGER_UI_ENABLED: "false"
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: "health,info"
+    logging: *test-logging
+
+  frontend:
+    restart: "no"
+    mem_limit: 192m
+    ports:
+      - "127.0.0.1:3100:3000"
+    environment:
+      NODE_OPTIONS: "--max-old-space-size=128"
+    logging: *test-logging

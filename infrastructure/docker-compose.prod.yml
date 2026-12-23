@@ -64,6 +64,24 @@ services:
       VISITOR_COOKIE_SECURE: ${VISITOR_COOKIE_SECURE}
       HSTS_ENABLED: ${HSTS_ENABLED}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS}
+      # Chatbot: env fallback khi DB chat_settings chưa có cấu hình.
+      CHAT_ENABLED: ${CHAT_ENABLED:-false}
+      CHAT_PROVIDER: ${CHAT_PROVIDER:-ollama}
+      CHAT_BASE_URL: ${CHAT_BASE_URL:-http://localhost:11434/v1}
+      CHAT_API_KEY: ${CHAT_API_KEY:-}
+      CHAT_SETTINGS_ENC_KEY: ${CHAT_SETTINGS_ENC_KEY:-}
+      CHAT_MODEL: ${CHAT_MODEL:-qwen2.5:3b}
+      CHAT_TIMEOUT_MS: ${CHAT_TIMEOUT_MS:-60000}
+      CHAT_MAX_HISTORY: ${CHAT_MAX_HISTORY:-9}
+      CHAT_MAX_JOBS: ${CHAT_MAX_JOBS:-10}
+      CHAT_RATE_LIMIT: ${CHAT_RATE_LIMIT:-20}
+      CHAT_RATE_WINDOW_SECONDS: ${CHAT_RATE_WINDOW_SECONDS:-300}
+      CHAT_TOOL_CALLING_ENABLED: ${CHAT_TOOL_CALLING_ENABLED:-true}
+      CHAT_TOOL_MAX_ROUNDS: ${CHAT_TOOL_MAX_ROUNDS:-2}
+      CHAT_MAX_CONVERSATION_MESSAGES: ${CHAT_MAX_CONVERSATION_MESSAGES:-100}
+      CHAT_STREAM_TIMEOUT_MS: ${CHAT_STREAM_TIMEOUT_MS:-120000}
+      CHAT_STREAM_HEARTBEAT_MS: ${CHAT_STREAM_HEARTBEAT_MS:-10000}
+      CHAT_COOKIE_SECURE: ${CHAT_COOKIE_SECURE:-false}
     depends_on:
       db:
         condition: service_healthy
@@ -81,8 +99,9 @@ services:
     image: ${REGISTRY}/frontend:${TAG}
     restart: unless-stopped
     environment:
-      API_INTERNAL_URL: http://job-service:8080
-      AUTH_INTERNAL_URL: http://auth-service:8081
+      JOB_API_URL: http://job-service:8080
+      AUTH_API_URL: http://auth-service:8081
+      SITE_URL: ${SITE_URL:-https://devremote.cc}
       NEXT_PUBLIC_SITE_NAME: ${SITE_NAME:-Remote Job Platform}
     depends_on:
       job-service:
